@@ -16,6 +16,9 @@ A round, in order:
 
 After every batch the UEs' logs are checked for a radio link failure; if one
 happened the round stops there, INVALID with radio_link_failure:<ue>.
+After the idle phase the median idle RTT of every UE is compared with
+--max-idle-ping-ms (5 ms): above it the VM is in the degraded state of #44
+(resumed after a host reboot) and the round stops, INVALID with host_degraded.
   9. collect            M4 counters, OVS flows/meters, ONOS meters, logs, images
  10. down               always, even after a failure or Ctrl-C
 
@@ -30,6 +33,8 @@ Usage (from the repository root, inside tmux, as root):
 
     sudo python3 scripts/campaign.py --campaign baseline
     sudo python3 scripts/campaign.py --campaign baseline --ues-per-slice 2,1
+    sudo python3 scripts/campaign.py --campaign baseline \
+        --host-profile vmware17-ulm-hyperv,mitig-on,4vcpu,8gb
 
 Short smoke test (rounds are marked protocol_conformant=false):
 
@@ -68,7 +73,9 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from fair5gctl.core.slicing import build_slice_specs  # noqa: E402
 
-SCHEMA_VERSION = 1
+# 2: host state (boot id, uptime, spectre_v2, clocksource, host_profile) and
+#    the host_degraded check (#45). Fields were only added.
+SCHEMA_VERSION = 2
 
 # Values approved for the protocol on #21. Any round run with other values is
 # still recorded, but flagged protocol_conformant=false so it never ends up in
@@ -85,7 +92,14 @@ PROTOCOL = {
     # OVS meters off: the AMBR is enforced by the gNB only (#41). Rounds with the
     # meters on are ablation rounds and must not mix with the baseline.
     "ovs_meters": False,
+    # Median idle RTT through the tunnel above which the VM counts as degraded
+    # (#44/#45): a freshly booted VM measures 1-2.5 ms, a VM resumed after a
+    # host reboot ~9 ms with half the packet rate.
+    "max_idle_ping_ms": 5.0,
 }
+
+HOST_PROFILE_DEFAULT = "unknown"
+HOST_PROFILE_RE = re.compile(r"^[A-Za-z0-9_.,:=+-]{1,128}$")
 
 PID_FILE = REPO_ROOT / ".fair5g_topology.pid"
 RUNS_DIR = REPO_ROOT / "runs"
@@ -192,6 +206,73 @@ def cpu_delta_pct(before: dict, after: dict) -> dict:
         "steal_pct": round(100.0 * (after["steal"] - before["steal"]) / total, 3),
         "busy_pct": round(100.0 * busy / total, 3),
         "iowait_pct": round(100.0 * (after["iowait"] - before["iowait"]) / total, 3),
+    }
+
+
+def _read_first_line(path: Path):
+    try:
+        return path.read_text().splitlines()[0].strip()
+    except (OSError, IndexError):
+        return None
+
+
+def read_host_state(root: Path = Path("/")) -> dict:
+    """State of the VM that the measurements depend on but git does not see (#45).
+
+    boot_id changes on every boot, so rounds of one campaign can be grouped by
+    boot and a campaign that spans a power cycle is visible. uptime_s tells a
+    fresh boot from a long-running one. Neither tells whether the VM was
+    suspended and resumed after a host reboot (the degraded state of #44): the
+    idle-ping check covers that, and host_profile records what the guest
+    cannot see (hypervisor, mitigation setting, vCPUs, memory).
+
+    `root` exists for the tests; every value is None when unreadable.
+    """
+    uptime = _read_first_line(root / "proc" / "uptime")
+    try:
+        uptime_s = round(float(uptime.split()[0]), 1) if uptime else None
+    except ValueError:
+        uptime_s = None
+    return {
+        "boot_id": _read_first_line(root / "proc" / "sys" / "kernel" / "random" / "boot_id"),
+        "uptime_s": uptime_s,
+        "kernel": _read_first_line(root / "proc" / "sys" / "kernel" / "osrelease"),
+        "spectre_v2": _read_first_line(
+            root / "sys" / "devices" / "system" / "cpu" / "vulnerabilities" / "spectre_v2"),
+        "clocksource": _read_first_line(
+            root / "sys" / "devices" / "system" / "clocksource" / "clocksource0"
+            / "current_clocksource"),
+    }
+
+
+def evaluate_idle_ping(tests: list, max_median_ms: float) -> dict:
+    """The host_degraded check (#45) over the idle-phase ping records.
+
+    The round is degraded when the median idle RTT of ANY UE exceeds
+    max_median_ms: in the degraded state every tunnel is slow, so one UE is
+    enough, and a single slow slice is just as unusable for a baseline.
+    A UE without replies is not judged here (its tests fail on their own);
+    max_median_ms <= 0 disables the check.
+    """
+    per_ue, slow, missing = {}, [], []
+    for t in tests:
+        if t.get("phase") != "idle" or t.get("kind") != "ping":
+            continue
+        median = (t.get("rtt_ms") or {}).get("median")
+        per_ue[t.get("ue")] = median
+        if median is None:
+            missing.append(t.get("ue"))
+        elif max_median_ms > 0 and median > max_median_ms:
+            slow.append(t.get("ue"))
+    medians = [m for m in per_ue.values() if m is not None]
+    return {
+        "ok": not slow,
+        "enabled": max_median_ms > 0,
+        "max_idle_ping_ms": max_median_ms,
+        "idle_median_ms": per_ue,
+        "worst_median_ms": max(medians) if medians else None,
+        "slow_ues": slow,
+        "no_replies": missing,
     }
 
 
@@ -303,6 +384,7 @@ class Round:
             "settle_s": args.settle, "idle_s": args.idle,
             "iperf_duration_s": args.duration, "iperf_omit_s": args.omit,
             "ping_interval_s": args.ping_interval, "ovs_meters": args.ovs_meters,
+            "max_idle_ping_ms": args.max_idle_ping_ms,
         } == PROTOCOL
         self.manifest = {
             "schema_version": SCHEMA_VERSION,
@@ -324,6 +406,7 @@ class Round:
                 "iperf_protocol": "tcp",
                 "ovs_meters": args.ovs_meters,
                 "ping_interval_s": args.ping_interval,
+                "max_idle_ping_ms": args.max_idle_ping_ms,
                 "gap_s": GAP_S,
                 "stall_min_zero_intervals": STALL_MIN_ZERO_INTERVALS,
                 "protocol_conformant": conformant,
@@ -520,13 +603,30 @@ def record_git_and_host(rnd: Round) -> None:
     meminfo = Path("/proc/meminfo").read_text().splitlines()
     mem_total = next((l.split()[1] for l in meminfo if l.startswith("MemTotal:")), None)
     rnd.manifest["host"] = {
-        "kernel": platform.release(),
         "cpus": os.cpu_count(),
         "mem_total_kb": int(mem_total) if mem_total else None,
         "python": platform.python_version(),
         "docker": rnd.run(["docker", "version", "--format", "{{.Server.Version}}"]).stdout.strip(),
+        "host_profile": rnd.args.host_profile,
+        **read_host_state(),
     }
+    if rnd.args.host_profile == HOST_PROFILE_DEFAULT:
+        rnd.log("[WARN] --host-profile not given; recorded as 'unknown'")
     rnd.save_manifest()
+
+
+def check_host_degraded(rnd: Round) -> None:
+    """Stop the round when the idle RTT says the VM is degraded (#44, #45)."""
+    result = evaluate_idle_ping(rnd.manifest["tests"], rnd.args.max_idle_ping_ms)
+    rnd.manifest["checks"]["host_degraded"] = result
+    rnd.save_manifest()
+    if result["no_replies"]:
+        rnd.log(f"  idle ping without replies: {', '.join(result['no_replies'])}")
+    if not result["ok"]:
+        rnd.log(f"  idle ping median above {rnd.args.max_idle_ping_ms} ms: "
+                + ", ".join(f"{u}={result['idle_median_ms'][u]} ms" for u in result["slow_ues"])
+                + " -> the VM looks degraded (#44): power-cycle it before the campaign")
+        raise RoundInvalid("host_degraded")
 
 
 def run_down(rnd: Round, out: str) -> bool:
@@ -890,7 +990,17 @@ def parse_args():
     p.add_argument("--ping-interval", type=float, default=PROTOCOL["ping_interval_s"])
     p.add_argument("--ovs-meters", action="store_true",
                    help="also install the OVS slice meters (ablation; off in the protocol)")
+    p.add_argument("--host-profile", default=HOST_PROFILE_DEFAULT,
+                   help="what the guest cannot see about its host, recorded in the manifest, "
+                        "e.g. vmware17-ulm-hyperv,mitig-on,4vcpu,8gb (default: unknown)")
+    p.add_argument("--max-idle-ping-ms", type=float, default=PROTOCOL["max_idle_ping_ms"],
+                   help="median idle RTT above which the round is INVALID with host_degraded "
+                        "(default: %(default)s; 0 disables the check)")
     args = p.parse_args()
+    if not HOST_PROFILE_RE.match(args.host_profile):
+        p.error("--host-profile: 1-128 characters from [A-Za-z0-9_.,:=+-]")
+    if args.max_idle_ping_ms < 0:
+        p.error("--max-idle-ping-ms must be >= 0")
     if args.omit < 0:
         p.error("--omit must be >= 0")
     if not CAMPAIGN_NAME_RE.match(args.campaign):
@@ -957,6 +1067,7 @@ def main() -> int:
             with rnd.phase("idle"):
                 run_idle(rnd)
             check_radio(rnd, "idle")
+            check_host_degraded(rnd)
             docker_stats(rnd, "docker_stats_idle_end.jsonl")
             for spec in specs:
                 for direction in ("up", "down"):
