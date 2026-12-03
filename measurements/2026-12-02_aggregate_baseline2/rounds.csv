@@ -1,0 +1,11 @@
+round,status,valid,protocol_conformant,reasons,started_at,duration_min,commit,dirty,schema_version,boot_id,uptime_s,kernel,host_profile,spectre_v2,clocksource,idle_ping_worst_median_ms,ovs_meters,ues_per_slice
+r001,completed,True,True,,2026-11-19T01:25:10.691+00:00,7.13,6126cf9dd93a,False,1,,,6.8.0-149-generic,,,,,False,"1,1"
+r002,completed,True,True,,2026-11-19T01:33:00.459+00:00,7.17,6126cf9dd93a,False,1,,,6.8.0-149-generic,,,,,False,"1,1"
+r003,completed,True,True,,2026-11-19T01:40:52.298+00:00,7.17,6126cf9dd93a,False,1,,,6.8.0-149-generic,,,,,False,"1,1"
+r004,completed,True,True,,2026-11-19T01:48:44.210+00:00,7.18,6126cf9dd93a,False,1,,,6.8.0-149-generic,,,,,False,"1,1"
+r005,completed,True,True,,2026-11-19T01:56:36.686+00:00,7.18,6126cf9dd93a,False,1,,,6.8.0-149-generic,,,,,False,"1,1"
+r006,completed,True,True,,2026-11-19T02:04:29.349+00:00,7.16,6126cf9dd93a,False,1,,,6.8.0-149-generic,,,,,False,"1,1"
+r007,completed,True,True,,2026-11-19T02:12:20.475+00:00,7.19,6126cf9dd93a,False,1,,,6.8.0-149-generic,,,,,False,"1,1"
+r008,completed,False,True,iperf_error:slice1/down/ue1;radio_link_failure:ue1,2026-11-19T02:20:12.985+00:00,5.99,6126cf9dd93a,False,1,,,6.8.0-149-generic,,,,,False,"1,1"
+r009,completed,True,True,,2026-11-19T02:26:29.195+00:00,7.16,6126cf9dd93a,False,1,,,6.8.0-149-generic,,,,,False,"1,1"
+r010,completed,True,True,,2026-11-19T02:34:20.129+00:00,7.2,6126cf9dd93a,False,1,,,6.8.0-149-generic,,,,,False,"1,1"
