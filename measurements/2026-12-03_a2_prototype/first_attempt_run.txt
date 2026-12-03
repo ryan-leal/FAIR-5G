@@ -1,0 +1,12 @@
+2026-12-02T23:54:56-03:00 up --ues-per-slice 1,2
+2026-12-02T23:55:38-03:00 all UEs have tunnels; settle 30 s
+2: uesimtun0    inet 10.46.0.3/16 scope global uesimtun0\       valid_lft forever preferred_lft forever
+2026-12-02T23:56:08-03:00 == I0: victim cycles without attack
+victim ue2_2 (imsi-001011234567893): 8 cycles every 8.0 s
+2026-12-02T23:56:54-03:00 == I-low: 50 attackers, 10 reg/s, batches of 15 s
+[a2] attackers upserted=50 matched=0 total=54
+[a2] a2-atk started: 50 UEs, one every 100 ms (~10.0 reg/s while a batch starts), batches of 15 s, cpus=1.0
+victim ue2_2 (imsi-001011234567893): 8 cycles every 8.0 s
+2026-12-03T00:10:14-03:00 cleanup
+[a2] a2-atk removed
+[a2] attackers deleted=50 total=4

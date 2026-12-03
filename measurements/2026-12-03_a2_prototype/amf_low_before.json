@@ -1,0 +1,15 @@
+{
+  "amf_session": 3.0,
+  "fivegs_amffunction_rm_regemergreq": 0.0,
+  "fivegs_amffunction_rm_regemergsucc": 0.0,
+  "fivegs_amffunction_rm_reginitreq": 11.0,
+  "fivegs_amffunction_rm_reginitsucc": 11.0,
+  "fivegs_amffunction_rm_registeredsubnbr{plmnid=\"00101\",snssai=\"1-000001\"}": 1.0,
+  "fivegs_amffunction_rm_registeredsubnbr{plmnid=\"00101\",snssai=\"1-000002\"}": 2.0,
+  "fivegs_amffunction_rm_regmobreq": 0.0,
+  "fivegs_amffunction_rm_regmobsucc": 0.0,
+  "fivegs_amffunction_rm_regperiodreq": 0.0,
+  "fivegs_amffunction_rm_regperiodsucc": 0.0,
+  "gnb": 1.0,
+  "ran_ue": 3.0
+}

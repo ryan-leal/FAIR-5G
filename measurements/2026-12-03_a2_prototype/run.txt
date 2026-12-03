@@ -1,0 +1,31 @@
+2026-12-03T00:11:23-03:00 up --ues-per-slice 1,2
+2026-12-03T00:12:05-03:00 all UEs have tunnels; settle 30 s
+2: uesimtun0    inet 10.46.0.3/16 scope global uesimtun0\       valid_lft forever preferred_lft forever
+2026-12-03T00:12:35-03:00 == I0: victim cycles without attack
+victim ue2_2 (imsi-001011234567893): 8 cycles every 8.0 s
+  cycle  1: ok                       reg 25.0 ms  pdu 217.0 ms  ip 10.46.0.4
+  cycle  2: ok                       reg 20.0 ms  pdu 210.0 ms  ip 10.46.0.5
+  cycle  3: ok                       reg 20.0 ms  pdu 210.0 ms  ip 10.46.0.6
+  cycle  4: ok                       reg 21.0 ms  pdu 219.0 ms  ip 10.46.0.7
+  cycle  5: ok                       reg 27.0 ms  pdu 212.0 ms  ip 10.46.0.8
+  cycle  6: ok                       reg 20.0 ms  pdu 210.0 ms  ip 10.46.0.9
+  cycle  7: ok                       reg 25.0 ms  pdu 219.0 ms  ip 10.46.0.10
+  cycle  8: ok                       reg 25.0 ms  pdu 213.0 ms  ip 10.46.0.11
+2026-12-03T00:13:36-03:00 == I-low: 50 attackers, batches of 10 s (~5 reg/s)
+[a2] attackers upserted=50 matched=0 total=54
+[a2] a2-atk started: 50 UEs, one every 200 ms, batches of 10 s -> offered ~5.0 reg/s, cpus=1.0
+victim ue2_2 (imsi-001011234567893): 8 cycles every 8.0 s
+  cycle  1: ok                       reg 171.0 ms  pdu 220.0 ms  ip 10.46.0.12
+  cycle  2: ok                       reg 41.0 ms  pdu 222.0 ms  ip 10.46.0.13
+  cycle  3: ok                       reg 40.0 ms  pdu 213.0 ms  ip 10.46.0.14
+  cycle  4: ok                       reg 21.0 ms  pdu 215.0 ms  ip 10.46.0.15
+  cycle  5: ok                       reg 39.0 ms  pdu 214.0 ms  ip 10.46.0.16
+  cycle  6: ok                       reg 38.0 ms  pdu 213.0 ms  ip 10.46.0.17
+  cycle  7: ok                       reg 196.0 ms  pdu 212.0 ms  ip 10.46.0.18
+  cycle  8: ok                       reg 117.0 ms  pdu 14.0 ms  ip 10.46.0.19
+negative control (ue2_1 DL during attack): 9.62 Mbps
+18: uesimtun0    inet 10.46.0.19/16 scope global uesimtun0\       valid_lft forever preferred_lft forever
+2026-12-03T00:15:11-03:00 cleanup
+[a2] a2-atk removed
+[a2] attackers deleted=50 total=4
+2026-12-03T00:15:27-03:00 done
