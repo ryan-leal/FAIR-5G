@@ -105,11 +105,36 @@ class EvaluateIdlePingTest(unittest.TestCase):
         self.assertFalse(r["enabled"])
         self.assertEqual(r["worst_median_ms"], 50.0)   # still recorded
 
-    def test_ue_without_replies_is_reported_not_judged(self):
+    def test_ue_without_replies_invalidates(self):
+        # Fail closed: an unanswered idle ping means the VM was not verified.
         r = campaign.evaluate_idle_ping([idle_ping("ue1", None), idle_ping("ue2", 1.2)], 5.0)
+        self.assertFalse(r["ok"])
+        self.assertFalse(r["degraded"])
+        self.assertEqual(r["no_replies"], ["ue1"])
+        self.assertEqual(r["reasons"], ["idle_ping_no_replies:ue1"])
+        self.assertEqual(r["worst_median_ms"], 1.2)
+
+    def test_no_ue_answering_does_not_pass(self):
+        r = campaign.evaluate_idle_ping([idle_ping("ue1", None), idle_ping("ue2", None)], 5.0)
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["reasons"], ["idle_ping_no_replies:ue1,ue2"])
+        self.assertIsNone(r["worst_median_ms"])
+
+    def test_expected_ue_without_a_record_counts_as_no_reply(self):
+        r = campaign.evaluate_idle_ping([idle_ping("ue1", 1.0)], 5.0, expected_ues=["ue1", "ue2"])
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["no_replies"], ["ue2"])
+        self.assertEqual(r["reasons"], ["idle_ping_no_replies:ue2"])
+
+    def test_degraded_and_no_replies_keep_their_order(self):
+        r = campaign.evaluate_idle_ping([idle_ping("ue1", None), idle_ping("ue2", 9.3)], 5.0)
+        self.assertEqual(r["reasons"], ["host_degraded", "idle_ping_no_replies:ue1"])
+
+    def test_disabled_check_does_not_judge_missing_replies(self):
+        r = campaign.evaluate_idle_ping([idle_ping("ue1", None)], 0)
         self.assertTrue(r["ok"])
         self.assertEqual(r["no_replies"], ["ue1"])
-        self.assertEqual(r["worst_median_ms"], 1.2)
+        self.assertEqual(r["reasons"], [])
 
     def test_only_idle_pings_count(self):
         tests = [idle_ping("ue1", 1.0),
@@ -119,9 +144,10 @@ class EvaluateIdlePingTest(unittest.TestCase):
         self.assertTrue(r["ok"])
         self.assertEqual(r["idle_median_ms"], {"ue1": 1.0})
 
-    def test_no_idle_pings(self):
-        r = campaign.evaluate_idle_ping([], 5.0)
-        self.assertTrue(r["ok"])
+    def test_no_idle_pings_at_all_fails_when_ues_are_expected(self):
+        r = campaign.evaluate_idle_ping([], 5.0, expected_ues=["ue1", "ue2"])
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["reasons"], ["idle_ping_no_replies:ue1,ue2"])
         self.assertIsNone(r["worst_median_ms"])
 
     def test_median_from_a_real_ping_transcript(self):
@@ -156,34 +182,127 @@ class ArgumentsTest(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     self.parse(*argv)
 
+    def test_non_finite_threshold_is_refused(self):
+        # float() accepts these; nan compares False with everything and would
+        # silently disable the check, inf would never trigger it.
+        for value in ("nan", "NaN", "inf", "-inf", "Infinity"):
+            with self.subTest(value=value), mock.patch("sys.stderr"):
+                with self.assertRaises(SystemExit):
+                    self.parse("--max-idle-ping-ms", value)
+
+    def test_zero_still_disables(self):
+        self.assertEqual(self.parse("--max-idle-ping-ms", "0").max_idle_ping_ms, 0.0)
+
     def test_threshold_is_part_of_the_protocol(self):
         self.assertEqual(campaign.PROTOCOL["max_idle_ping_ms"], 5.0)
 
 
+class FakeRound:
+    def __init__(self, tests, threshold, ues=("ue1",)):
+        self.manifest = {"tests": tests, "checks": {}, "validity": {"valid": None, "reasons": []}}
+        self.args = mock.Mock(max_idle_ping_ms=threshold)
+        self.specs = [mock.Mock(ues=[mock.Mock(name=u) for u in ues])]
+        for ue, name in zip(self.specs[0].ues, ues):
+            ue.name = name   # Mock(name=...) names the mock, not the attribute
+        self.logged = []
+
+    def save_manifest(self):
+        pass
+
+    def log(self, msg):
+        self.logged.append(msg)
+
+    def invalidate(self, reason):
+        if reason not in self.manifest["validity"]["reasons"]:
+            self.manifest["validity"]["reasons"].append(reason)
+
+
 class CheckHostDegradedTest(unittest.TestCase):
-    class FakeRound:
-        def __init__(self, tests, threshold):
-            self.manifest = {"tests": tests, "checks": {}}
-            self.args = mock.Mock(max_idle_ping_ms=threshold)
-            self.logged = []
-
-        def save_manifest(self):
-            pass
-
-        def log(self, msg):
-            self.logged.append(msg)
 
     def test_degraded_round_stops_with_the_reason(self):
-        rnd = self.FakeRound([idle_ping("ue1", 9.3)], 5.0)
+        rnd = FakeRound([idle_ping("ue1", 9.3)], 5.0)
         with self.assertRaises(campaign.RoundInvalid) as ctx:
             campaign.check_host_degraded(rnd)
         self.assertEqual(str(ctx.exception), "host_degraded")
         self.assertFalse(rnd.manifest["checks"]["host_degraded"]["ok"])
 
     def test_good_round_records_the_check(self):
-        rnd = self.FakeRound([idle_ping("ue1", 1.1)], 5.0)
+        rnd = FakeRound([idle_ping("ue1", 1.1)], 5.0)
         campaign.check_host_degraded(rnd)
         self.assertTrue(rnd.manifest["checks"]["host_degraded"]["ok"])
+
+    def test_no_replies_stops_the_round(self):
+        rnd = FakeRound([idle_ping("ue1", None)], 5.0)
+        with self.assertRaises(campaign.RoundInvalid) as ctx:
+            campaign.check_host_degraded(rnd)
+        self.assertEqual(ctx.exception.reasons, ["idle_ping_no_replies:ue1"])
+
+
+class CheckAfterIdleTest(unittest.TestCase):
+    """Item 1 of the review: host state is judged and recorded BEFORE radio."""
+
+    def radio_fails(self, rnd):
+        def fake_check_radio(r, after):
+            # The host_degraded record must already be in the manifest here.
+            self.seen_before_radio = "host_degraded" in r.manifest["checks"]
+            raise campaign.RoundInvalid("radio_link_failure:ue1")
+        return mock.patch.object(campaign, "check_radio", side_effect=fake_check_radio)
+
+    def run_and_record(self, rnd):
+        try:
+            campaign.check_after_idle(rnd)
+        except campaign.RoundInvalid as e:
+            campaign.record_invalid(rnd, e)
+        return rnd.manifest["validity"]["reasons"]
+
+    def test_degraded_vm_that_also_lost_the_radio_keeps_both_reasons(self):
+        rnd = FakeRound([idle_ping("ue1", 9.3)], 5.0)
+        with self.radio_fails(rnd):
+            reasons = self.run_and_record(rnd)
+        self.assertTrue(self.seen_before_radio)
+        self.assertFalse(rnd.manifest["checks"]["host_degraded"]["ok"])
+        self.assertEqual(reasons, ["host_degraded", "radio_link_failure:ue1"])
+
+    def test_radio_failure_alone_still_records_the_host_check(self):
+        rnd = FakeRound([idle_ping("ue1", 1.1)], 5.0)
+        with self.radio_fails(rnd):
+            reasons = self.run_and_record(rnd)
+        self.assertTrue(self.seen_before_radio)
+        self.assertTrue(rnd.manifest["checks"]["host_degraded"]["ok"])
+        self.assertEqual(reasons, ["radio_link_failure:ue1"])
+
+    def test_no_replies_and_rlf_order(self):
+        rnd = FakeRound([idle_ping("ue1", None)], 5.0)
+        with self.radio_fails(rnd):
+            reasons = self.run_and_record(rnd)
+        self.assertEqual(reasons, ["idle_ping_no_replies:ue1", "radio_link_failure:ue1"])
+
+    def test_degraded_vm_with_good_radio(self):
+        rnd = FakeRound([idle_ping("ue1", 9.3)], 5.0)
+        with mock.patch.object(campaign, "check_radio") as radio:
+            reasons = self.run_and_record(rnd)
+        radio.assert_called_once_with(rnd, "idle")
+        self.assertEqual(reasons, ["host_degraded"])
+
+    def test_all_good(self):
+        rnd = FakeRound([idle_ping("ue1", 1.1)], 5.0)
+        with mock.patch.object(campaign, "check_radio"):
+            self.assertEqual(self.run_and_record(rnd), [])
+        self.assertTrue(rnd.manifest["checks"]["host_degraded"]["ok"])
+
+    def test_main_uses_check_after_idle(self):
+        # Guards the call order in main(): no separate radio check before it.
+        import inspect
+        src = inspect.getsource(campaign.main)
+        self.assertIn("check_after_idle(rnd)", src)
+        self.assertNotIn('check_radio(rnd, "idle")', src)
+        self.assertIn("record_invalid(rnd, e)", src)
+
+
+class RoundInvalidTest(unittest.TestCase):
+    def test_single_reason_keeps_its_string(self):
+        self.assertEqual(str(campaign.RoundInvalid("host_degraded")), "host_degraded")
+        self.assertEqual(campaign.RoundInvalid("a", "b").reasons, ["a", "b"])
 
 
 if __name__ == "__main__":

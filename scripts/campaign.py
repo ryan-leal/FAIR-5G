@@ -16,9 +16,13 @@ A round, in order:
 
 After every batch the UEs' logs are checked for a radio link failure; if one
 happened the round stops there, INVALID with radio_link_failure:<ue>.
-After the idle phase the median idle RTT of every UE is compared with
---max-idle-ping-ms (5 ms): above it the VM is in the degraded state of #44
-(resumed after a host reboot) and the round stops, INVALID with host_degraded.
+After the idle phase, BEFORE that radio check, the median idle RTT of every
+UE is compared with --max-idle-ping-ms (5 ms): above it the VM is in the
+degraded state of #44 (resumed after a host reboot), INVALID with host_degraded;
+a UE whose idle ping got no reply makes the round INVALID with
+idle_ping_no_replies:<ue> (the VM could not be verified). Both checks are
+recorded even when both fail, and the reasons keep that order: host_degraded,
+idle_ping_no_replies, radio_link_failure.
   9. collect            M4 counters, OVS flows/meters, ONOS meters, logs, images
  10. down               always, even after a failure or Ctrl-C
 
@@ -55,6 +59,7 @@ import base64
 import fcntl
 import ipaddress
 import json
+import math
 import os
 import platform
 import re
@@ -142,7 +147,15 @@ class RunnerError(Exception):
 
 
 class RoundInvalid(Exception):
-    """The round cannot produce usable data; stop measuring, keep the record."""
+    """The round cannot produce usable data; stop measuring, keep the record.
+
+    Carries one or more reasons, most important first (e.g. host_degraded
+    before a radio_link_failure seen at the same point).
+    """
+
+    def __init__(self, *reasons: str):
+        super().__init__(*reasons)
+        self.reasons = list(reasons)
 
 
 class Interrupted(Exception):
@@ -245,14 +258,21 @@ def read_host_state(root: Path = Path("/")) -> dict:
     }
 
 
-def evaluate_idle_ping(tests: list, max_median_ms: float) -> dict:
+def evaluate_idle_ping(tests: list, max_median_ms: float, expected_ues=None) -> dict:
     """The host_degraded check (#45) over the idle-phase ping records.
 
-    The round is degraded when the median idle RTT of ANY UE exceeds
+    The VM is degraded when the median idle RTT of ANY UE exceeds
     max_median_ms: in the degraded state every tunnel is slow, so one UE is
     enough, and a single slow slice is just as unusable for a baseline.
-    A UE without replies is not judged here (its tests fail on their own);
-    max_median_ms <= 0 disables the check.
+
+    The check fails closed: a UE without a median (no reply, or no idle ping
+    record at all for a UE in `expected_ues`) means the VM was NOT verified, so
+    the round is invalid with idle_ping_no_replies:<ue>. Nothing later in the
+    round would catch it otherwise: with no UE answering, the round would pass
+    without the VM ever being checked.
+
+    max_median_ms <= 0 disables the check (both reasons); the medians are still
+    recorded. `reasons` lists what invalidates the round, host_degraded first.
     """
     per_ue, slow, missing = {}, [], []
     for t in tests:
@@ -264,15 +284,27 @@ def evaluate_idle_ping(tests: list, max_median_ms: float) -> dict:
             missing.append(t.get("ue"))
         elif max_median_ms > 0 and median > max_median_ms:
             slow.append(t.get("ue"))
+    for ue in expected_ues or []:
+        if ue not in per_ue:
+            per_ue[ue] = None
+            missing.append(ue)
+    enabled = max_median_ms > 0
+    reasons = []
+    if slow:
+        reasons.append("host_degraded")
+    if enabled and missing:
+        reasons.append(f"idle_ping_no_replies:{','.join(missing)}")
     medians = [m for m in per_ue.values() if m is not None]
     return {
-        "ok": not slow,
-        "enabled": max_median_ms > 0,
+        "ok": not reasons,
+        "enabled": enabled,
+        "degraded": bool(slow),
         "max_idle_ping_ms": max_median_ms,
         "idle_median_ms": per_ue,
         "worst_median_ms": max(medians) if medians else None,
         "slow_ues": slow,
         "no_replies": missing,
+        "reasons": reasons,
     }
 
 
@@ -615,18 +647,53 @@ def record_git_and_host(rnd: Round) -> None:
     rnd.save_manifest()
 
 
-def check_host_degraded(rnd: Round) -> None:
-    """Stop the round when the idle RTT says the VM is degraded (#44, #45)."""
-    result = evaluate_idle_ping(rnd.manifest["tests"], rnd.args.max_idle_ping_ms)
+def record_host_degraded(rnd: Round) -> list:
+    """Evaluate the idle ping (#44, #45), record it, and return the reasons it gives.
+
+    Does not raise: the caller decides when to stop, so this record is written
+    even when a later check (radio) fails at the same point.
+    """
+    expected = [ue.name for spec in rnd.specs for ue in spec.ues]
+    result = evaluate_idle_ping(rnd.manifest["tests"], rnd.args.max_idle_ping_ms, expected)
     rnd.manifest["checks"]["host_degraded"] = result
     rnd.save_manifest()
     if result["no_replies"]:
-        rnd.log(f"  idle ping without replies: {', '.join(result['no_replies'])}")
-    if not result["ok"]:
+        rnd.log(f"  idle ping without replies: {', '.join(result['no_replies'])}"
+                + (" -> the VM could not be verified" if result["enabled"] else ""))
+    if result["degraded"]:
         rnd.log(f"  idle ping median above {rnd.args.max_idle_ping_ms} ms: "
                 + ", ".join(f"{u}={result['idle_median_ms'][u]} ms" for u in result["slow_ues"])
                 + " -> the VM looks degraded (#44): power-cycle it before the campaign")
-        raise RoundInvalid("host_degraded")
+    return result["reasons"]
+
+
+def check_host_degraded(rnd: Round) -> None:
+    """Stop the round when the idle RTT says the VM is degraded or unverified."""
+    reasons = record_host_degraded(rnd)
+    if reasons:
+        raise RoundInvalid(*reasons)
+
+
+def record_invalid(rnd: Round, exc: RoundInvalid) -> None:
+    """Record EVERY reason the round stopped for, in the order they were given."""
+    for reason in exc.reasons:
+        rnd.invalidate(reason)
+
+
+def check_after_idle(rnd: Round) -> None:
+    """The checks that follow the idle phase, host state FIRST, then radio.
+
+    The idle-ping record is written before the radio check runs, so a degraded
+    VM that also lost the radio is recorded as both, with host_degraded first:
+    the RLF may be a consequence of the degraded VM, never the other way round.
+    """
+    reasons = record_host_degraded(rnd)
+    try:
+        check_radio(rnd, "idle")
+    except RoundInvalid as e:
+        reasons += e.reasons
+    if reasons:
+        raise RoundInvalid(*reasons)
 
 
 def run_down(rnd: Round, out: str) -> bool:
@@ -994,13 +1061,14 @@ def parse_args():
                    help="what the guest cannot see about its host, recorded in the manifest, "
                         "e.g. vmware17-ulm-hyperv,mitig-on,4vcpu,8gb (default: unknown)")
     p.add_argument("--max-idle-ping-ms", type=float, default=PROTOCOL["max_idle_ping_ms"],
-                   help="median idle RTT above which the round is INVALID with host_degraded "
-                        "(default: %(default)s; 0 disables the check)")
+                   help="median idle RTT above which the round is INVALID with host_degraded; "
+                        "a UE whose idle ping gets no reply makes it INVALID with "
+                        "idle_ping_no_replies:<ue> (default: %(default)s; 0 disables both)")
     args = p.parse_args()
     if not HOST_PROFILE_RE.match(args.host_profile):
         p.error("--host-profile: 1-128 characters from [A-Za-z0-9_.,:=+-]")
-    if args.max_idle_ping_ms < 0:
-        p.error("--max-idle-ping-ms must be >= 0")
+    if not math.isfinite(args.max_idle_ping_ms) or args.max_idle_ping_ms < 0:
+        p.error("--max-idle-ping-ms must be a finite number >= 0")
     if args.omit < 0:
         p.error("--omit must be >= 0")
     if not CAMPAIGN_NAME_RE.match(args.campaign):
@@ -1066,8 +1134,7 @@ def main() -> int:
             docker_stats(rnd, "docker_stats_idle_start.jsonl")
             with rnd.phase("idle"):
                 run_idle(rnd)
-            check_radio(rnd, "idle")
-            check_host_degraded(rnd)
+            check_after_idle(rnd)
             docker_stats(rnd, "docker_stats_idle_end.jsonl")
             for spec in specs:
                 for direction in ("up", "down"):
@@ -1084,7 +1151,7 @@ def main() -> int:
                     run_iperf_batch(rnd, "concurrent", specs, direction, with_ping=True)
                 check_radio(rnd, f"concurrent_{direction}")
         except RoundInvalid as e:
-            rnd.invalidate(str(e))
+            record_invalid(rnd, e)
         finally:
             # Collect whenever the environment got far enough to have counters.
             if PID_FILE.exists():
