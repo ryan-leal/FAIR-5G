@@ -63,6 +63,13 @@ class ReadHostStateTest(unittest.TestCase):
         self.assertEqual(set(state), {"boot_id", "uptime_s", "kernel", "spectre_v2", "clocksource"})
         self.assertTrue(all(v is None for v in state.values()), state)
 
+    def test_undecodable_file_gives_none(self):
+        root = self.make_root({})
+        path = root / "sys/devices/system/clocksource/clocksource0/current_clocksource"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"\xff\xfe\x00garbage\n")
+        self.assertIsNone(campaign.read_host_state(root)["clocksource"])
+
     def test_live_host_has_a_boot_id(self):
         boot_id = Path("/proc/sys/kernel/random/boot_id")
         if not boot_id.exists():
@@ -103,6 +110,7 @@ class EvaluateIdlePingTest(unittest.TestCase):
         r = campaign.evaluate_idle_ping([idle_ping("ue1", 50.0)], 0)
         self.assertTrue(r["ok"])
         self.assertFalse(r["enabled"])
+        self.assertFalse(r["degraded"])                 # only meaningful when enabled
         self.assertEqual(r["worst_median_ms"], 50.0)   # still recorded
 
     def test_ue_without_replies_invalidates(self):
@@ -241,11 +249,12 @@ class CheckHostDegradedTest(unittest.TestCase):
 class CheckAfterIdleTest(unittest.TestCase):
     """Item 1 of the review: host state is judged and recorded BEFORE radio."""
 
-    def radio_fails(self, rnd):
+    def radio_fails(self, rnd, lost="ue1"):
         def fake_check_radio(r, after):
             # The host_degraded record must already be in the manifest here.
             self.seen_before_radio = "host_degraded" in r.manifest["checks"]
-            raise campaign.RoundInvalid("radio_link_failure:ue1")
+            r.manifest["checks"]["radio"] = {"ok": False, "events": {lost: {"detected_after": after}}}
+            raise campaign.RoundInvalid(f"radio_link_failure:{lost}")
         return mock.patch.object(campaign, "check_radio", side_effect=fake_check_radio)
 
     def run_and_record(self, rnd):
@@ -271,11 +280,29 @@ class CheckAfterIdleTest(unittest.TestCase):
         self.assertTrue(rnd.manifest["checks"]["host_degraded"]["ok"])
         self.assertEqual(reasons, ["radio_link_failure:ue1"])
 
-    def test_no_replies_and_rlf_order(self):
-        rnd = FakeRound([idle_ping("ue1", None)], 5.0)
-        with self.radio_fails(rnd):
+    def test_no_replies_of_another_ue_and_rlf_keep_their_order(self):
+        rnd = FakeRound([idle_ping("ue1", 1.0), idle_ping("ue2", None)], 5.0, ues=("ue1", "ue2"))
+        with self.radio_fails(rnd, lost="ue1"):
             reasons = self.run_and_record(rnd)
-        self.assertEqual(reasons, ["idle_ping_no_replies:ue1", "radio_link_failure:ue1"])
+        self.assertEqual(reasons, ["idle_ping_no_replies:ue2", "radio_link_failure:ue1"])
+
+    def test_silence_of_a_ue_that_lost_the_radio_is_not_a_second_cause(self):
+        # The lost cell explains the missing replies: radio_link_failure is the
+        # cause, but the record still shows the UE was not verified.
+        rnd = FakeRound([idle_ping("ue1", None)], 5.0)
+        with self.radio_fails(rnd, lost="ue1"):
+            reasons = self.run_and_record(rnd)
+        self.assertEqual(reasons, ["radio_link_failure:ue1"])
+        record = rnd.manifest["checks"]["host_degraded"]
+        self.assertFalse(record["ok"])
+        self.assertEqual(record["no_replies"], ["ue1"])
+        self.assertEqual(record["no_replies_after_radio_loss"], ["ue1"])
+
+    def test_degraded_vm_whose_ue_lost_the_radio(self):
+        rnd = FakeRound([idle_ping("ue1", None), idle_ping("ue2", 9.3)], 5.0, ues=("ue1", "ue2"))
+        with self.radio_fails(rnd, lost="ue1"):
+            reasons = self.run_and_record(rnd)
+        self.assertEqual(reasons, ["host_degraded", "radio_link_failure:ue1"])
 
     def test_degraded_vm_with_good_radio(self):
         rnd = FakeRound([idle_ping("ue1", 9.3)], 5.0)
@@ -303,6 +330,12 @@ class RoundInvalidTest(unittest.TestCase):
     def test_single_reason_keeps_its_string(self):
         self.assertEqual(str(campaign.RoundInvalid("host_degraded")), "host_degraded")
         self.assertEqual(campaign.RoundInvalid("a", "b").reasons, ["a", "b"])
+
+    def test_needs_a_reason(self):
+        # With no reason record_invalid would record nothing and the round
+        # would end VALID.
+        with self.assertRaises(ValueError):
+            campaign.RoundInvalid()
 
 
 if __name__ == "__main__":
