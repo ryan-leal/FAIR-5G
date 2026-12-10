@@ -1,0 +1,5 @@
+[ERROR] <tmp>/mixed: the eligible rounds have 2 different configurations; averaging them would mix topologies or protocols:
+  51be38b3: 3 eligible rounds: slices=2 ues_per_slice=1,1 ambr_mbps=s1:100/50,s2:10/10 ovs_meters=False settle_s=60 idle_s=120 iperf_duration_s=30 iperf_omit_s=2 iperf_protocol=tcp ping_interval_s=0.2 max_idle_ping_ms=None gap_s=5 stall_min_zero_intervals=3
+  b1120132: 3 eligible rounds: slices=2 ues_per_slice=1,1 ambr_mbps=s1:100/50,s2:10/10 ovs_meters=False settle_s=60 idle_s=120 iperf_duration_s=30 iperf_omit_s=2 iperf_protocol=tcp ping_interval_s=0.2 max_idle_ping_ms=5 gap_s=5 stall_min_zero_intervals=3
+Use --split-by-config to aggregate each configuration apart.
+exit 2

@@ -5,10 +5,13 @@
 
 import csv
 import importlib.util
+import io
 import json
+import os
 import shutil
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -64,17 +67,25 @@ class DescribeTest(unittest.TestCase):
         self.assertEqual(agg.describe([None]), {"n": 0})
 
 
-def manifest(rnd, valid=True, reasons=(), conformant=True, dl=96e6, ues=(("ue1", 1),)):
+def manifest(rnd, valid=True, reasons=(), conformant=True, dl=96e6, ues=(("ue1", 1),),
+             ambr=(100, 50), status="completed", schema=2, commit="abc123", dirty=False,
+             boot_id="b1", host_profile="p", config=None):
     tests = [{"phase": "idle", "kind": "ping", "direction": None, "slice": s, "ue": u,
               "loss_pct": 0.0, "max_consecutive_lost": 0,
               "rtt_ms": {"n": 600, "median": 1.5, "p95": 2.5, "mean": 1.6}} for u, s in ues]
     tests += [{"phase": "concurrent", "kind": "iperf3", "direction": "down", "slice": s,
                "ue": u, "ok": True, "stall": False, "received_bps": dl, "sent_bps": dl,
                "retransmits": 100, "interval_bps": {"std": 1e6}} for u, s in ues]
-    return {"schema_version": 2, "round": rnd, "status": "completed",
-            "git": {"commit": "abc123"}, "host": {"boot_id": "b1", "host_profile": "p"},
-            "config": {"protocol_conformant": conformant, "ues_per_slice": [len(ues)],
-                       "slice_specs": [{"index": 1, "ambr_down_mbps": 100, "ambr_up_mbps": 50}]},
+    cfg = {"protocol_conformant": conformant, "slices": 1, "ues_per_slice": [len(ues)],
+           "slice_specs": [{"index": 1, "ambr_down_mbps": ambr[0], "ambr_up_mbps": ambr[1]}],
+           "ovs_meters": False, "settle_s": 60, "idle_s": 120, "iperf_duration_s": 30,
+           "iperf_omit_s": 2, "iperf_protocol": "tcp", "ping_interval_s": 0.2,
+           "max_idle_ping_ms": 5.0, "gap_s": 5, "stall_min_zero_intervals": 3}
+    cfg.update(config or {})
+    return {"schema_version": schema, "round": rnd, "status": status,
+            "git": {"commit": commit, "dirty": dirty},
+            "host": {"boot_id": boot_id, "host_profile": host_profile},
+            "config": cfg,
             "phases": [{"name": "idle", "duration_s": 120, "cpu": {"busy_pct": 3.0},
                         "pressure": {"cpu_some_pct": 1.0}}],
             "checks": {"host_degraded": {"worst_median_ms": 1.5}},
@@ -94,12 +105,18 @@ class AggregateTest(unittest.TestCase):
             d.mkdir(parents=True)
             (d / "manifest.json").write_text(json.dumps(m))
 
-    def summary_row(self, out, phase, ue, metric):
+    def summary_rows(self, out, phase, ue, metric):
         with open(out / "summary.csv") as fh:
-            for row in csv.DictReader(fh):
-                if (row["phase"], row["ue"], row["metric"]) == (phase, ue, metric):
-                    return row
-        return None
+            return [row for row in csv.DictReader(fh)
+                    if (row["phase"], row["ue"], row["metric"]) == (phase, ue, metric)]
+
+    def summary_row(self, out, phase, ue, metric):
+        rows = self.summary_rows(out, phase, ue, metric)
+        return rows[0] if rows else None
+
+    def rounds_csv(self, out):
+        with open(out / "rounds.csv") as fh:
+            return {r["round"]: r for r in csv.DictReader(fh)}
 
     def test_invalid_and_nonconformant_rounds_are_not_averaged(self):
         self.write(manifest("r001", dl=96e6), manifest("r002", dl=94e6),
@@ -109,7 +126,10 @@ class AggregateTest(unittest.TestCase):
         row = self.summary_row(self.camp, "concurrent", "ue1", "received_mbps")
         self.assertEqual(row["n"], "2")
         self.assertAlmostEqual(float(row["mean"]), 95.0)
-        self.assertIn("4 rounds, 3 valid, 1 invalid (25.0%), 2 counted", text)
+        # r004 is off-protocol: listed apart, not in the invalid rate.
+        self.assertIn("4 rounds; 3 complete and conformant: 2 valid, 1 invalid (33.3%); "
+                      "2 counted", text)
+        self.assertIn("not in the rate, nonconformant: 1 (r004)", text)
         self.assertIn("radio_link_failure 1", text)
 
     def test_include_nonconformant(self):
@@ -132,13 +152,14 @@ class AggregateTest(unittest.TestCase):
         row = self.summary_row(self.camp, "concurrent", "*sum", "received_mbps")
         self.assertAlmostEqual(float(row["mean"]), 85.0)
 
-    def test_unreadable_manifest_counts_as_invalid(self):
+    def test_unreadable_manifest_is_listed(self):
         self.write(manifest("r001"))
         (self.camp / "r002").mkdir()
         (self.camp / "r002" / "manifest.json").write_text("{truncated")
         text = agg.aggregate(self.camp, self.camp)
-        self.assertIn("2 rounds, 1 valid, 1 invalid", text)
-        self.assertIn("unreadable_manifest 1", text)
+        self.assertIn("2 rounds; 1 complete and conformant: 1 valid, 0 invalid", text)
+        self.assertIn("not in the rate, unreadable: 1 (r002)", text)
+        self.assertEqual(self.rounds_csv(self.camp)["r002"]["class"], "unreadable")
 
     def test_other_directories_are_ignored(self):
         self.write(manifest("r001"))
@@ -146,17 +167,223 @@ class AggregateTest(unittest.TestCase):
         (self.camp / "rx01").mkdir()
         self.assertIn("1 rounds", agg.aggregate(self.camp, self.camp))
 
+    # ── item 5: round directories
+
+    def test_only_round_directories_count(self):
+        # r001_bak / r003.old are copies: counting them would count r001 twice.
+        self.write(manifest("r001", dl=96e6), manifest("r002", dl=94e6))
+        for name in ("r001_bak", "r003.old", "r01", "R004", "r005x"):
+            d = self.camp / name
+            d.mkdir()
+            (d / "manifest.json").write_text(json.dumps(manifest(name, dl=10e6)))
+        (self.camp / "r006").write_text("a file, not a directory")
+        text = agg.aggregate(self.camp, self.camp)
+        self.assertIn("2 rounds;", text)
+        row = self.summary_row(self.camp, "concurrent", "ue1", "received_mbps")
+        self.assertEqual((row["n"], float(row["mean"])), ("2", 95.0))
+
+    def test_numeric_order(self):
+        self.write(manifest("r1000"), manifest("r999"), manifest("r010"), manifest("r002"))
+        self.assertEqual([p.name for p in agg.round_dirs(self.camp)],
+                         ["r002", "r010", "r999", "r1000"])
+
+    def test_tmp_only_or_non_object_manifest_is_unreadable(self):
+        self.write(manifest("r001"))
+        (self.camp / "r002").mkdir()
+        (self.camp / "r002" / "manifest.json.tmp").write_text(json.dumps(manifest("r002")))
+        (self.camp / "r003").mkdir()
+        (self.camp / "r003" / "manifest.json").write_text("[1, 2, 3]")
+        (self.camp / "r004").mkdir()
+        (self.camp / "r004" / "manifest.json").write_text('"just a string"')
+        (self.camp / "r005").mkdir()
+        (self.camp / "r005" / "manifest.json").write_text('{"validity": [], "status": "completed"}')
+        text = agg.aggregate(self.camp, self.camp)
+        rows = self.rounds_csv(self.camp)
+        self.assertEqual({r: rows[r]["class"] for r in rows},
+                         {"r001": "eligible", "r002": "unreadable", "r003": "unreadable",
+                          "r004": "unreadable", "r005": "unreadable"})
+        self.assertIn("only_manifest.json.tmp", rows["r002"]["reasons"])
+        self.assertIn("not_an_object", rows["r003"]["reasons"])
+        self.assertIn("malformed:validity", rows["r005"]["reasons"])
+        self.assertIn("not in the rate, unreadable: 4", text)
+
+    # ── item 6: invalid rate and main cause
+
+    def test_invalid_rate_counts_only_complete_conformant_rounds(self):
+        self.write(manifest("r001"), manifest("r002"),
+                   manifest("r003", valid=False, reasons=["radio_link_failure:ue1"]),
+                   manifest("r004", valid=False, reasons=["interrupted"], status="interrupted"),
+                   manifest("r005", valid=False, reasons=["runner_error"], status="error"),
+                   manifest("r006", valid=None, status="running"),
+                   manifest("r007", conformant=False, valid=False, reasons=["up_failed"]))
+        text = agg.aggregate(self.camp, self.camp)
+        self.assertIn("7 rounds; 3 complete and conformant: 2 valid, 1 invalid (33.3%); "
+                      "2 counted", text)
+        for line in ("nonconformant: 1 (r007)", "interrupted: 1 (r004)",
+                     "runner_error: 1 (r005)", "running: 1 (r006)"):
+            self.assertIn(f"not in the rate, {line}", text)
+
+    def test_main_cause_precedence(self):
+        cases = {
+            ("iperf_error:slice1/down/ue1", "radio_link_failure:ue1"): "radio_link_failure",
+            ("radio_link_failure:ue1", "host_degraded"): "host_degraded",
+            ("radio_link_failure:ue1", "idle_ping_no_replies:ue2"): "idle_ping_no_replies",
+            ("idle_ping_no_replies:ue1", "host_degraded"): "host_degraded",
+            ("iperf_error:a", "stall:b"): "iperf_error",
+            (): None,
+        }
+        for reasons, expected in cases.items():
+            with self.subTest(reasons=reasons):
+                self.assertEqual(agg.main_cause(list(reasons)), expected)
+
+    def test_main_cause_in_csv_and_text(self):
+        self.write(manifest("r001"),
+                   manifest("r002", valid=False,
+                            reasons=["iperf_error:slice1/down/ue1", "radio_link_failure:ue1"]))
+        text = agg.aggregate(self.camp, self.camp)
+        rows = self.rounds_csv(self.camp)
+        self.assertEqual(rows["r002"]["main_cause"], "radio_link_failure")
+        self.assertEqual(rows["r001"]["main_cause"], "")
+        self.assertIn("rounds per main cause: radio_link_failure 1", text)
+
+    # ── item 4: configurations
+
+    def test_mixed_topologies_are_refused(self):
+        two = (("ue1_1", 1), ("ue1_2", 1))
+        self.write(manifest("r001", dl=96e6), manifest("r002", dl=48e6, ues=two),
+                   manifest("r003", dl=48e6, ues=two))
+        with self.assertRaises(agg.MixedConfigError) as ctx:
+            agg.aggregate(self.camp, self.camp)
+        msg = str(ctx.exception)
+        self.assertIn("2 different configurations", msg)
+        self.assertIn("2 eligible rounds: slices=1 ues_per_slice=2", msg)
+        self.assertIn("1 eligible rounds: slices=1 ues_per_slice=1", msg)
+        self.assertFalse((self.camp / "summary.csv").exists())
+
+    def test_main_exits_2_on_mixed_configs(self):
+        self.write(manifest("r001"), manifest("r002", ambr=(10, 10)))
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertEqual(agg.main([str(self.camp), "--quiet"]), 2)
+        self.assertIn("--split-by-config", err.getvalue())
+
+    def test_each_part_of_the_config_counts(self):
+        variants = {"ambr": dict(ambr=(10, 10)),
+                    "meters": dict(config={"ovs_meters": True}, conformant=False),
+                    "protocol": dict(config={"iperf_duration_s": 10}, conformant=False),
+                    "threshold": dict(config={"max_idle_ping_ms": None}),
+                    "slices": dict(config={"slices": 2})}
+        for name, kw in variants.items():
+            with self.subTest(name):
+                shutil.rmtree(self.camp, ignore_errors=True)
+                self.write(manifest("r001"), manifest("r002", **kw))
+                with self.assertRaises(agg.MixedConfigError):
+                    agg.aggregate(self.camp, self.camp, include_nonconformant=True)
+
+    def test_same_value_written_as_int_or_float_is_one_config(self):
+        self.write(manifest("r001"), manifest("r002", config={"max_idle_ping_ms": 5}))
+        agg.aggregate(self.camp, self.camp)
+
+    def test_invalid_round_of_another_config_is_refused_too(self):
+        # It would distort the invalid rate of the campaign.
+        self.write(manifest("r001"),
+                   manifest("r002", ambr=(10, 10), valid=False, reasons=["up_failed"]))
+        with self.assertRaises(agg.MixedConfigError):
+            agg.aggregate(self.camp, self.camp)
+
+    def test_nonconformant_round_of_another_config_is_only_listed(self):
+        self.write(manifest("r001"), manifest("r002", conformant=False, ambr=(10, 10)))
+        text = agg.aggregate(self.camp, self.camp)
+        self.assertIn("s1:10/10", text)
+        self.assertIn("s1:100/50", text)
+
+    def test_split_by_config(self):
+        two = (("ue1", 1), ("ue1_2", 1))
+        self.write(manifest("r001", dl=96e6), manifest("r002", dl=94e6),
+                   manifest("r003", dl=48e6, ues=two), manifest("r004", dl=50e6, ues=two))
+        text = agg.aggregate(self.camp, self.camp, split_by_config=True)
+        rows = self.summary_rows(self.camp, "concurrent", "ue1", "received_mbps")
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(sorted(float(r["mean"]) for r in rows), [49.0, 95.0])
+        self.assertEqual(len({r["config_id"] for r in rows}), 2)
+        self.assertEqual(sum("ues_per_slice=" in line for line in text.splitlines()), 2)
+
+    # ── item 7: mixing warnings
+
+    def test_warnings_for_mixed_provenance(self):
+        self.write(manifest("r001"),
+                   manifest("r002", schema=1, commit="def456", host_profile="q",
+                            boot_id="b2", dirty=True))
+        text = agg.aggregate(self.camp, self.camp)
+        for field in ("schema_version", "commit", "host_profile", "boot_id"):
+            self.assertIn(f"[WARN] counted rounds mix 2 values of {field}", text)
+        self.assertIn("[WARN] counted rounds ran on a dirty tree (dirty=True): r002", text)
+        row = self.summary_row(self.camp, "concurrent", "ue1", "received_mbps")
+        self.assertEqual(row["boot_ids"], "b1;b2")
+        self.assertEqual(row["host_profiles"], "p;q")
+
+    def test_no_warnings_when_uniform(self):
+        self.write(manifest("r001"), manifest("r002"))
+        text = agg.aggregate(self.camp, self.camp)
+        self.assertNotIn("[WARN]", text)
+        row = self.summary_row(self.camp, "concurrent", "ue1", "received_mbps")
+        self.assertNotIn("boot_ids", row)
+        self.assertNotIn("host_profiles", row)
+
+    def test_warnings_ignore_rounds_that_do_not_count(self):
+        self.write(manifest("r001"), manifest("r002", valid=False, reasons=["up_failed"],
+                                              commit="zzz", boot_id="b9"))
+        self.assertNotIn("[WARN]", agg.aggregate(self.camp, self.camp))
+
+    # ── item 8: missing values
+
+    def test_n_missing(self):
+        m2 = manifest("r002")
+        m2["tests"] = [t for t in m2["tests"] if t["kind"] != "iperf3"]   # test absent
+        m3 = manifest("r003")
+        for t in m3["tests"]:
+            if t["kind"] == "iperf3":
+                t["received_bps"] = None                                   # value absent
+        self.write(manifest("r001"), m2, m3)
+        text = agg.aggregate(self.camp, self.camp)
+        row = self.summary_row(self.camp, "concurrent", "ue1", "received_mbps")
+        self.assertEqual((row["n"], row["n_missing"]), ("1", "2"))
+        idle = self.summary_row(self.camp, "idle", "ue1", "rtt_median_ms")
+        self.assertEqual((idle["n"], idle["n_missing"]), ("3", "0"))
+        self.assertIn(" miss ", text)
+
+    def test_partial_slice_sum_is_missing_not_smaller(self):
+        two = (("ue1_1", 1), ("ue1_2", 1))
+        m2 = manifest("r002", dl=45e6, ues=two)
+        m2["tests"][-1]["received_bps"] = None
+        self.write(manifest("r001", dl=40e6, ues=two), m2)
+        agg.aggregate(self.camp, self.camp)
+        row = self.summary_row(self.camp, "concurrent", "*sum", "received_mbps")
+        self.assertEqual((row["n"], row["n_missing"]), ("1", "1"))
+        self.assertAlmostEqual(float(row["mean"]), 80.0)
+
     def test_empty_campaign_fails(self):
         self.camp.mkdir()
         with self.assertRaises(SystemExit):
             agg.aggregate(self.camp, self.camp)
 
 
-BASELINE2 = REPO_ROOT / "runs" / "baseline2"
+# runs/ is local data, not in git. In a worktree without it, point at the
+# main clone: FAIR5G_RUNS_DIR=~/dev/fair5g-dev/runs python3 -m unittest ...
+RUNS = Path(os.environ.get("FAIR5G_RUNS_DIR", REPO_ROOT / "runs"))
+BASELINE2 = RUNS / "baseline2"
+CHECK45 = RUNS / "check45"
+
+
+def slice1_down(out):
+    with open(out / "summary.csv") as fh:
+        return next(r for r in csv.DictReader(fh)
+                    if (r["phase"], r["direction"], r["ue"], r["metric"])
+                    == ("slice1", "down", "ue1", "received_mbps"))
 
 
 @unittest.skipUnless((BASELINE2 / "r001" / "manifest.json").exists(),
-                     "runs/baseline2 is local data, not in git")
+                     "runs/baseline2 not here (set FAIR5G_RUNS_DIR)")
 class Baseline2RegressionTest(unittest.TestCase):
     """The figures reported for baseline2 (18/11) with ~/campaign_summary.py."""
 
@@ -164,14 +391,30 @@ class Baseline2RegressionTest(unittest.TestCase):
         out = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, out)
         text = agg.aggregate(BASELINE2, out)
-        self.assertIn("10 rounds, 9 valid, 1 invalid (10.0%), 9 counted", text)
-        with open(out / "summary.csv") as fh:
-            row = next(r for r in csv.DictReader(fh)
-                       if (r["phase"], r["direction"], r["ue"], r["metric"])
-                       == ("slice1", "down", "ue1", "received_mbps"))
-        self.assertEqual(row["n"], "9")
+        self.assertIn("10 rounds; 10 complete and conformant: 9 valid, 1 invalid (10.0%); "
+                      "9 counted", text)
+        self.assertIn("r008: main cause radio_link_failure", text)
+        row = slice1_down(out)
+        self.assertEqual((row["n"], row["n_missing"]), ("9", "0"))
         self.assertEqual(f"{float(row['mean']):.2f}", "96.00")
         self.assertEqual(f"{float(row['ci95']):.2f}", "0.18")
+
+
+@unittest.skipUnless((CHECK45 / "r001" / "manifest.json").exists(),
+                     "runs/check45 not here (set FAIR5G_RUNS_DIR)")
+class Check45RegressionTest(unittest.TestCase):
+    """The figures reported for check45 (02/12) before the review fixes."""
+
+    def test_slice1_downlink(self):
+        out = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, out)
+        text = agg.aggregate(CHECK45, out)
+        self.assertIn("3 rounds; 3 complete and conformant: 3 valid, 0 invalid (0.0%)", text)
+        self.assertNotIn("[WARN]", text)
+        row = slice1_down(out)
+        self.assertEqual(row["n"], "3")
+        self.assertEqual(f"{float(row['mean']):.2f}", "96.14")
+        self.assertEqual(f"{float(row['ci95']):.2f}", "0.62")
 
 
 if __name__ == "__main__":
