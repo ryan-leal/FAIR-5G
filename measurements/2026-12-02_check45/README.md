@@ -17,3 +17,12 @@ branch `feat/45-host-state` at a577728.
    --max-idle-ping-ms 0.1`): exit 3, `validity.reasons == ["host_degraded"]`, the round
    stopped right after the idle phase and still collected and tore down
    (`forced_host_degraded.json`).
+
+## After the review fixes (2026-12-09, commit 24f3a38)
+
+`fix_round.txt`: start canary good (idle 1.03 ms, dl 96.2 Mbps), then one real
+round `check45b` (exit 0, VALID, conformant; `checks.host_degraded` ok with
+idle medians 1.18 / 1.12 ms; slice 1 DL 96.15, UL 48.07; slice 2 9.62 / 9.60)
+and one forced round `smoke45b` with `--max-idle-ping-ms 0.1` (exit 3,
+`reasons == ["host_degraded"]`, stopped right after idle; the idle radio check
+still ran and found nothing).
