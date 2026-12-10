@@ -1,5 +1,6 @@
 == CAMPAIGN baseline2: 10 rounds; 10 complete and conformant: 9 valid, 1 invalid (10.0%); 9 counted in the statistics
    invalid rate = invalid / (complete and conformant); counted = those valid
+[WARN] 9 counted rounds have no host state (schema < 2: no boot id, no host_degraded check), so one boot and a healthy VM cannot be verified: r001, r002, r003, r004, r005, r006, r007, r009, r010
 
 == CONFIGURATIONS (every distinct one, all rounds)
 51be38b3: 10 rounds, 10 eligible, 9 counted
@@ -24,7 +25,7 @@ distinct host profiles: ['None']
 == INVALID ROUNDS (eligible) AND MAIN CAUSE
 r008: main cause radio_link_failure; reasons iperf_error:slice1/down/ue1;radio_link_failure:ue1
 rounds per main cause: radio_link_failure 1
-rounds per reason: radio_link_failure 1, iperf_error 1
+rounds per reason: iperf_error 1, radio_link_failure 1
 
 == IPERF3 TCP, received Mbps (per round, across rounds)
 phase       dir  sl ue       n miss      mean  ± CI95      sd   CV%    median       p95       min       max

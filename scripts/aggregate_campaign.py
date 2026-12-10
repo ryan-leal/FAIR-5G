@@ -20,8 +20,9 @@ Writes, into the campaign directory unless --out-dir is given:
 
 Round directories: only names matching ^r\d{3,}$ (the rule of campaign.py),
 in numeric order; r001_bak or r003.old are ignored. A round directory whose
-manifest.json is missing (e.g. only manifest.json.tmp), is not JSON, or is not
-a JSON object is listed as unreadable.
+manifest.json is missing (e.g. only manifest.json.tmp), is not JSON, is not
+a JSON object, has fields of the wrong type, or holds two records of the same
+test (one value per round is the unit of replication) is listed as unreadable.
 
 Classes of rounds:
 
@@ -38,15 +39,22 @@ not in the rate. Invalid rounds are never averaged in (their numbers measure
 the failure, not the system), but they are counted. Each invalid round gets a
 main cause, with precedence host_degraded > idle_ping_no_replies >
 radio_link_failure > the first other reason recorded (an iperf_error after a
-radio link failure is a consequence, not a cause).
+radio link failure is a consequence, not a cause). This ignores time: an
+independent iperf_error recorded before a later radio link failure is still
+attributed to the radio link failure; the reasons column keeps all of them.
 
 Configuration: every round gets a fingerprint (config_id) of slices,
-ues_per_slice, AMBR down/up per slice, ovs_meters and the protocol parameters.
+ues_per_slice, AMBR down/up per slice, ovs_meters, the protocol parameters and
+any other key of manifest.config (so a parameter added to the runner later
+splits configurations by default); only protocol_conformant and the per-UE
+details of slice_specs are left out.
 If the eligible rounds have more than one fingerprint the script stops with an
 error listing them (averaging 96 and 48 Mbps from two topologies gives a
 meaningless "84 +- 38"); --split-by-config adds the fingerprint to the key
 instead. Mixed schema versions, commits, host profiles or boot ids among the
-counted rounds, or a dirty tree, give [WARN] lines; with more than one boot id
+counted rounds, mixed guest kernels, counted rounds without host state
+(schema < 2: no boot id, no host check), or a dirty tree, give [WARN] lines;
+with more than one boot id
 or host profile summary.csv gets boot_ids / host_profiles columns.
 
 Statistics per metric, across rounds (the unit of replication is the round):
@@ -76,6 +84,11 @@ PROTOCOL_KEYS = ("settle_s", "idle_s", "iperf_duration_s", "iperf_omit_s", "iper
 # Main cause of an invalid round: the first of these present, else the first
 # reason recorded.
 MAIN_CAUSE_PRECEDENCE = ("host_degraded", "idle_ping_no_replies", "radio_link_failure")
+
+# config keys that do not change what a round measures: the conformance flag
+# is derived from the others; slice_specs enters through ambr_mbps (its UE
+# names, IMSIs and addresses follow from ues_per_slice).
+FINGERPRINT_EXCLUDED = ("protocol_conformant", "slice_specs")
 
 CLASS_ORDER = ("eligible", "nonconformant", "interrupted", "runner_error", "running",
                "unreadable")
@@ -228,8 +241,53 @@ def load_round(d: Path) -> dict:
     for key, typ in _SHAPE.items():
         if m.get(key) is not None and not isinstance(m[key], typ):
             return _unreadable(d.name, f"malformed:{key}")
+    problem = shape_problem(m)
+    if problem:
+        return _unreadable(d.name, f"malformed:{problem}")
     m["round"] = d.name   # the directory is the round's identity
     return m
+
+
+_NUMERIC_TEST_FIELDS = ("received_bps", "sent_bps", "retransmits", "loss_pct",
+                        "max_consecutive_lost")
+
+
+def _is_number(v) -> bool:
+    return v is None or (isinstance(v, (int, float)) and not isinstance(v, bool))
+
+
+def shape_problem(m: dict):
+    """What the rest of the script would trip on, or None."""
+    reasons = (m.get("validity") or {}).get("reasons")
+    if reasons is not None and (not isinstance(reasons, list)
+                                or not all(isinstance(r, str) for r in reasons)):
+        return "validity.reasons"
+    seen = set()
+    for t in m.get("tests") or []:
+        if not isinstance(t, dict) or not isinstance(t.get("phase"), str) \
+                or not isinstance(t.get("kind"), str) or not isinstance(t.get("ue"), str):
+            return "tests"
+        if not all(_is_number(t.get(k)) for k in _NUMERIC_TEST_FIELDS):
+            return "tests"
+        for sub in ("rtt_ms", "interval_bps"):
+            d = t.get(sub)
+            if d is not None and (not isinstance(d, dict)
+                                  or not all(_is_number(v) for v in d.values())):
+                return "tests"
+        key = (t["phase"], t.get("direction"), t.get("slice"), t["ue"], t["kind"])
+        if key in seen:
+            return "duplicate_test"
+        seen.add(key)
+    for ph in m.get("phases") or []:
+        if not isinstance(ph, dict) or not isinstance(ph.get("name"), str) \
+                or not _is_number(ph.get("duration_s")):
+            return "phases"
+        for sub in ("cpu", "pressure"):
+            d = ph.get(sub)
+            if d is not None and (not isinstance(d, dict)
+                                  or not all(_is_number(v) for v in d.values())):
+                return "phases"
+    return None
 
 
 def load_rounds(campaign_dir: Path) -> list:
@@ -283,6 +341,8 @@ def _norm(v):
         return int(v)
     if isinstance(v, list):
         return [_norm(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _norm(x) for k, x in v.items()}
     return v
 
 
@@ -300,6 +360,10 @@ def config_fingerprint(m: dict) -> OrderedDict:
     ])
     for k in PROTOCOL_KEYS:
         fp[k] = c.get(k)
+    # Any other key the runner records (a parameter added later) counts too.
+    for k in sorted(c):
+        if k not in fp and k not in FINGERPRINT_EXCLUDED:
+            fp[k] = c[k]
     return OrderedDict((k, _norm(v)) for k, v in fp.items())
 
 
@@ -310,9 +374,11 @@ def config_id(fp: dict) -> str:
 def config_label(fp: dict) -> str:
     ambr = ",".join(f"s{i}:{d}/{u}" for i, d, u in fp["ambr_mbps"]) or "-"
     ues = ",".join(map(str, fp["ues_per_slice"] or [])) or "-"
-    proto = " ".join(f"{k}={fp[k]}" for k in PROTOCOL_KEYS)
+    rest = " ".join(f"{k}={json.dumps(fp[k]) if isinstance(fp[k], (dict, list)) else fp[k]}"
+                    for k in fp if k not in ("slices", "ues_per_slice", "ambr_mbps",
+                                             "ovs_meters"))
     return (f"slices={fp['slices']} ues_per_slice={ues} ambr_mbps={ambr} "
-            f"ovs_meters={fp['ovs_meters']} {proto}")
+            f"ovs_meters={fp['ovs_meters']} {rest}")
 
 
 def round_row(m: dict, cls: str, cfg: str, label: str) -> dict:
@@ -391,12 +457,20 @@ def test_rows(m: dict, counted: bool, cfg: str) -> list:
     return rows
 
 
-def slice_total_rows(rows: list) -> list:
+def expected_ues(m: dict) -> dict:
+    """slice index -> number of UEs the round was configured with."""
+    ups = (m.get("config") or {}).get("ues_per_slice") or []
+    return {i + 1: n for i, n in enumerate(ups) if isinstance(n, int)}
+
+
+def slice_total_rows(rows: list, expected: dict = None) -> list:
     """Per-slice throughput when a slice has more than one UE: the sum per round.
 
-    If any UE of the slice has no value the sum is missing too: a partial sum
-    would look like a slice that got less throughput.
+    If any UE of the slice has no value, or fewer UEs have a record than the
+    slice was configured with (`expected`), the sum is missing too: a partial
+    sum would look like a slice that got less throughput.
     """
+    expected = expected or {}
     groups = OrderedDict()
     for r in rows:
         if r["kind"] != "iperf3" or r["ue"] == "*sum":
@@ -405,16 +479,19 @@ def slice_total_rows(rows: list) -> list:
         groups.setdefault(key, []).append(r)
     out = []
     for (rnd, phase, direction, slc), members in groups.items():
-        if len(members) < 2:
+        want = expected.get(slc, len(members))
+        if max(want, len(members)) < 2:
             continue
-        complete = all(x["received_mbps"] is not None for x in members)
+        complete = (len(members) >= want
+                    and all(x["received_mbps"] is not None for x in members))
         row = dict.fromkeys(TEST_FIELDS)
         row.update(round=rnd, config_id=members[0]["config_id"], valid=members[0]["valid"],
                    counted=members[0]["counted"], phase=phase, kind="iperf3",
                    direction=direction, slice=slc, ue="*sum",
                    received_mbps=sum(x["received_mbps"] for x in members) if complete else None,
                    retransmits=(sum(x["retransmits"] for x in members)
-                                if all(x["retransmits"] is not None for x in members) else None))
+                                if complete and all(x["retransmits"] is not None
+                                                    for x in members) else None))
         out.append(row)
     return out
 
@@ -493,11 +570,17 @@ def mixing_warnings(counted: list) -> list:
     for label, get in (("schema_version", lambda m: m.get("schema_version")),
                        ("commit", lambda m: (m.get("git") or {}).get("commit")),
                        ("host_profile", lambda m: (m.get("host") or {}).get("host_profile")),
-                       ("boot_id", lambda m: (m.get("host") or {}).get("boot_id"))):
+                       ("boot_id", lambda m: (m.get("host") or {}).get("boot_id")),
+                       ("kernel", lambda m: (m.get("host") or {}).get("kernel"))):
         values = Counter(str(get(m)) for m in counted)
         if len(values) > 1:
             warns.append(f"[WARN] counted rounds mix {len(values)} values of {label}: "
                          + ", ".join(f"{v} ({n} rounds)" for v, n in sorted(values.items())))
+    no_state = [m.get("round") for m in counted if not (m.get("host") or {}).get("boot_id")]
+    if no_state:
+        warns.append(f"[WARN] {len(no_state)} counted rounds have no host state (schema < 2: "
+                     "no boot id, no host_degraded check), so one boot and a healthy VM "
+                     f"cannot be verified: {', '.join(no_state)}")
     dirty = [m.get("round") for m in counted if (m.get("git") or {}).get("dirty")]
     if dirty:
         warns.append(f"[WARN] counted rounds ran on a dirty tree (dirty=True): {', '.join(dirty)}")
@@ -683,7 +766,7 @@ def aggregate(campaign_dir: Path, out_dir: Path, include_nonconformant: bool = F
         cfg = cfgs[rnd]
         rrows.append(round_row(m, classes[rnd], cfg, configs[cfg]["label"] if cfg else None))
         rows = test_rows(m, counted, cfg)
-        trows.extend(rows + slice_total_rows(rows))
+        trows.extend(rows + slice_total_rows(rows, expected_ues(m)))
         prows.extend(phase_rows(m, counted, cfg))
     summary = summarize(trows, counted_per_cfg, round_info, tuple(extra))
     phase_summary = summarize_phases(prows)
@@ -723,7 +806,11 @@ def main(argv=None) -> int:
         print(f"[ERROR] {e}", file=sys.stderr)
         return 2
     except PermissionError as e:
-        print(f"[ERROR] cannot write into {out} ({e}); use --out-dir", file=sys.stderr)
+        where = Path(e.filename) if e.filename else None
+        if where is not None and where.resolve().is_relative_to(out.resolve()):
+            print(f"[ERROR] cannot write into {out} ({e}); use --out-dir", file=sys.stderr)
+        else:
+            print(f"[ERROR] cannot read the campaign ({e})", file=sys.stderr)
         return 1
     if not args.quiet:
         print(text, end="")

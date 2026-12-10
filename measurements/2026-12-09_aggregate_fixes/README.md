@@ -16,3 +16,12 @@ Run 2026-12-09 on the VM with `scripts/aggregate_campaign.py` after the fixes.
 - `mixed_split.txt`: the same directory with `--split-by-config`: one block per
   configuration and [WARN] lines for the mixed schema, commit, host profile
   and boot id.
+
+After the second review (same day):
+
+- `baseline2/summary.txt` now carries a [WARN]: its rounds are schema 1, with
+  no boot id and no host check. Figures unchanged.
+- `baseline1_plus_baseline2.txt`: baseline1 (degraded boot, kernel -138) and
+  baseline2 (fresh, -149) in one directory. Same configuration and commit, so
+  they still average (slice 1 DL 79.33 ± 9.38), but now with [WARN] lines for
+  the two kernels and the missing host state. Before, no warning was printed.

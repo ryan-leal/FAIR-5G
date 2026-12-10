@@ -4,6 +4,7 @@
 [WARN] counted rounds mix 2 values of commit: 6126cf9dd93ad5f49e6b929c7a143012c585a32f (3 rounds), a5777282f3e001d0bd22db621d9446d64b48d41c (3 rounds)
 [WARN] counted rounds mix 2 values of host_profile: None (3 rounds), vmware17-ulm-hyperv,mitig-on,4vcpu,8gb (3 rounds)
 [WARN] counted rounds mix 2 values of boot_id: None (3 rounds), ffe14aa6-ccb7-4567-8c83-049202f5f096 (3 rounds)
+[WARN] 3 counted rounds have no host state (schema < 2: no boot id, no host_degraded check), so one boot and a healthy VM cannot be verified: r001, r002, r003
 
 == CONFIGURATIONS (every distinct one, all rounds)
 51be38b3: 3 rounds, 3 eligible, 3 counted, invalid 0.0%

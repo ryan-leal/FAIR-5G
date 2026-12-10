@@ -362,6 +362,88 @@ class AggregateTest(unittest.TestCase):
         self.assertEqual((row["n"], row["n_missing"]), ("1", "1"))
         self.assertAlmostEqual(float(row["mean"]), 80.0)
 
+    # ── second review
+
+    def test_schema1_rounds_from_two_kernels_warn(self):
+        # baseline1 (degraded boot, -138) + baseline2 (fresh, -149) used to
+        # average as 79 +- 9 Mbps with no warning: no boot id in schema 1.
+        a = manifest("r001", schema=1, boot_id=None, host_profile=None)
+        b = manifest("r002", schema=1, boot_id=None, host_profile=None, dl=60e6)
+        a["host"]["kernel"], b["host"]["kernel"] = "6.8.0-149-generic", "6.8.0-138-generic"
+        self.write(a, b)
+        text = agg.aggregate(self.camp, self.camp)
+        self.assertIn("[WARN] counted rounds mix 2 values of kernel", text)
+        self.assertIn("[WARN] 2 counted rounds have no host state", text)
+
+    def test_unknown_config_key_splits_configurations(self):
+        # A parameter the runner adds later (e.g. RLS buffer size) must not
+        # be averaged across.
+        self.write(manifest("r001", config={"rls_rcvbuf_bytes": 212992}),
+                   manifest("r002", config={"rls_rcvbuf_bytes": 4194304}))
+        with self.assertRaises(agg.MixedConfigError) as ctx:
+            agg.aggregate(self.camp, self.camp)
+        self.assertIn("rls_rcvbuf_bytes=4194304", str(ctx.exception))
+
+    def test_per_ue_details_do_not_split(self):
+        m2 = manifest("r002")
+        m2["config"]["slice_specs"][0]["ues"] = [{"name": "ue1", "imsi": "x"}]
+        m2["config"]["protocol_conformant"] = True
+        self.write(manifest("r001"), m2)
+        agg.aggregate(self.camp, self.camp)
+
+    def test_duplicate_test_record_makes_the_round_unreadable(self):
+        m2 = manifest("r002")
+        m2["tests"].append(dict(m2["tests"][-1]))
+        self.write(manifest("r001"), m2)
+        agg.aggregate(self.camp, self.camp)
+        rows = self.rounds_csv(self.camp)
+        self.assertEqual(rows["r002"]["class"], "unreadable")
+        self.assertIn("duplicate_test", rows["r002"]["reasons"])
+        row = self.summary_row(self.camp, "concurrent", "ue1", "received_mbps")
+        self.assertEqual((row["n"], row["n_missing"]), ("1", "0"))
+
+    def test_slice_sum_with_a_missing_record_is_missing(self):
+        three = (("ue1_1", 1), ("ue1_2", 1), ("ue1_3", 1))
+        m1 = manifest("r001", dl=30e6, ues=three)
+        m1["tests"] = m1["tests"][:-1]                 # one UE without a record
+        self.write(m1, manifest("r002", dl=30e6, ues=three))
+        agg.aggregate(self.camp, self.camp)
+        row = self.summary_row(self.camp, "concurrent", "*sum", "received_mbps")
+        self.assertEqual((row["n"], row["n_missing"]), ("1", "1"))
+        self.assertAlmostEqual(float(row["mean"]), 90.0)
+
+    def test_malformed_fields_do_not_crash(self):
+        bad = {
+            "r002": lambda m: m["tests"][0].update(ue=None),
+            "r003": lambda m: m["tests"][-1].update(received_bps="96e6"),
+            "r004": lambda m: m["validity"].update(reasons="radio_link_failure:ue1"),
+            "r005": lambda m: m["phases"][0].update(name=None),
+            "r006": lambda m: m["tests"][0]["rtt_ms"].update(median="1.5"),
+        }
+        ms = [manifest("r001")]
+        for rnd, spoil in bad.items():
+            m = manifest(rnd)
+            spoil(m)
+            ms.append(m)
+        self.write(*ms)
+        text = agg.aggregate(self.camp, self.camp)
+        rows = self.rounds_csv(self.camp)
+        self.assertEqual({r for r in rows if rows[r]["class"] == "unreadable"}, set(bad))
+        self.assertIn("not in the rate, unreadable: 5", text)
+
+    def test_unreadable_campaign_is_not_reported_as_a_write_error(self):
+        import os as _os
+        if _os.geteuid() == 0:
+            self.skipTest("root reads everything")
+        self.write(manifest("r001"))
+        self.camp.chmod(0o300)                        # no read: iterdir fails
+        self.addCleanup(self.camp.chmod, 0o755)
+        out = self.dir / "out"
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertEqual(agg.main([str(self.camp), "--out-dir", str(out), "--quiet"]), 1)
+        self.assertIn("cannot read the campaign", err.getvalue())
+
     def test_empty_campaign_fails(self):
         self.camp.mkdir()
         with self.assertRaises(SystemExit):
@@ -394,6 +476,7 @@ class Baseline2RegressionTest(unittest.TestCase):
         self.assertIn("10 rounds; 10 complete and conformant: 9 valid, 1 invalid (10.0%); "
                       "9 counted", text)
         self.assertIn("r008: main cause radio_link_failure", text)
+        self.assertIn("[WARN] 9 counted rounds have no host state", text)   # schema 1
         row = slice1_down(out)
         self.assertEqual((row["n"], row["n_missing"]), ("9", "0"))
         self.assertEqual(f"{float(row['mean']):.2f}", "96.00")
