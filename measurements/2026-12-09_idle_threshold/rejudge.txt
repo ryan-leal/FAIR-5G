@@ -1,0 +1,52 @@
+rule: max_idle_ping_ms=3.0  max_idle_ping_loss_pct=5.0  (scripts/campaign.py, schema 3)
+
+## baseline1 (8 rounds)
+
+| round | schema | recorded valid | recorded reasons | worst idle median (ms) | worst idle loss (%) | new reasons |
+|---|---|---|---|---|---|---|
+| r001 | 1 | True | - | 3.86 | 0 | host_degraded |
+| r002 | 1 | True | - | 3.455 | 0 | host_degraded |
+| r003 | 1 | True | - | 3.58 | 0 | host_degraded |
+| r004 | 1 | True | - | 3.59 | 0 | host_degraded |
+| r005 | 1 | True | - | 3.58 | 0 | host_degraded |
+| r006 | 1 | True | - | 3.505 | 0 | host_degraded |
+| r007 | 1 | True | - | 3.58 | 0 | host_degraded |
+| r008 | 1 | True | - | 3.59 | 0 | host_degraded |
+
+host_degraded: 8/8; any idle reason: 8/8; expected host_degraded = any idle reason: 8 -> OK
+
+## baseline2 (10 rounds)
+
+| round | schema | recorded valid | recorded reasons | worst idle median (ms) | worst idle loss (%) | new reasons |
+|---|---|---|---|---|---|---|
+| r001 | 1 | True | - | 2.64 | 0 | - |
+| r002 | 1 | True | - | 2.47 | 0 | - |
+| r003 | 1 | True | - | 2.225 | 0 | - |
+| r004 | 1 | True | - | 2.66 | 0 | - |
+| r005 | 1 | True | - | 2.59 | 0 | - |
+| r006 | 1 | True | - | 2.58 | 0 | - |
+| r007 | 1 | True | - | 2.64 | 0 | - |
+| r008 | 1 | False | iperf_error:slice1/down/ue1;radio_link_failure:ue1 | 2.625 | 0 | - |
+| r009 | 1 | True | - | 2.61 | 0 | - |
+| r010 | 1 | True | - | 2.62 | 0 | - |
+
+host_degraded: 0/10; any idle reason: 0/10; expected host_degraded = any idle reason: 0 -> OK
+
+## check45 (3 rounds)
+
+| round | schema | recorded valid | recorded reasons | worst idle median (ms) | worst idle loss (%) | new reasons |
+|---|---|---|---|---|---|---|
+| r001 | 2 | True | - | 1.06 | 0 | - |
+| r002 | 2 | True | - | 1.04 | 0 | - |
+| r003 | 2 | True | - | 1.03 | 0 | - |
+
+host_degraded: 0/3; any idle reason: 0/3; expected host_degraded = any idle reason: 0 -> OK
+
+## check45b (1 rounds)
+
+| round | schema | recorded valid | recorded reasons | worst idle median (ms) | worst idle loss (%) | new reasons |
+|---|---|---|---|---|---|---|
+| r001 | 2 | True | - | 1.18 | 0 | - |
+
+host_degraded: 0/1; any idle reason: 0/1; expected host_degraded = any idle reason: 0 -> OK
+
