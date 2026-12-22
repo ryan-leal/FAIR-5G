@@ -214,8 +214,11 @@ class MixedRoundsError(Exception):
     """Valid rounds that differ in intensity, protocol, code or boot."""
 
 
+# via/generators/... are absent from the rounds of 2026-12-22 (all A2_VIA=gnb,
+# one generator, default SACK): None there, so they never pool with new ones.
 MIX_KEYS = ("offered_reg_s", "count", "batch_s", "cycles", "interval_s", "settle_s",
-            "a2_commit", "boot_id")
+            "a2_commit", "repo_commit", "boot_id", "via", "generators", "gen_cpus", "amf_sack_ms",
+            "amf_sack_timeout_ms")
 
 
 def summarize(camp: Path, allow_mixed: bool = False) -> tuple:
@@ -231,6 +234,10 @@ def summarize(camp: Path, allow_mixed: bool = False) -> tuple:
             f"{k} {v}" for k, v in mixes.items()) + " (use --allow-mixed to pool them anyway)")
     L = [f"== A2 preliminary: {camp.name}: {len(rdirs)} rounds, "
          f"{len({r['round'] for r in valid})} valid"]
+    if valid_dirs:
+        m0 = meta(valid_dirs[0])
+        L.append(f"   via={m0.get('via', 'gnb (not recorded)')} generators={m0.get('generators', '1')} "
+                 f"amf_sack_timeout_ms={m0.get('amf_sack_timeout_ms', 'not recorded')}")
     for k, v in mixes.items():
         L.append(f"[WARN] valid rounds mix {k}: {v}")
     dirty = sorted({r["round"] for r in valid if str(r.get("a2_dirty") or "0") != "0"})

@@ -30,6 +30,9 @@ Usage (from the repository root, inside tmux, as root):
 
     sudo python3 scripts/campaign.py --campaign baseline
     sudo python3 scripts/campaign.py --campaign baseline --ues-per-slice 2,1
+    sudo python3 scripts/campaign.py --campaign gnb2base --a2-gnb2   # A2's second gNB up, idle
+    (invalid a2_gnb2_mismatch when gnb2 is not up and NG-set-up as requested,
+    or is running without --a2-gnb2)
 
 Short smoke test (rounds are marked protocol_conformant=false):
 
@@ -323,6 +326,7 @@ class Round:
                 "iperf_omit_s": args.omit,
                 "iperf_protocol": "tcp",
                 "ovs_meters": args.ovs_meters,
+                **({"a2_gnb2": True} if args.a2_gnb2 else {}),
                 "ping_interval_s": args.ping_interval,
                 "gap_s": GAP_S,
                 "stall_min_zero_intervals": STALL_MIN_ZERO_INTERVALS,
@@ -482,6 +486,8 @@ def preflight(args) -> dict:
     # Always explicit, never inherited: a FAIR5G_OVS_METERS left in the shell
     # must not change what the round measures behind the manifest's back.
     env["FAIR5G_OVS_METERS"] = "1" if args.ovs_meters else "0"
+    env["FAIR5G_A2_GNB2"] = "1" if args.a2_gnb2 else "0"
+    env.pop("FAIR5G_A2_AMF_SACK_MS", None)   # never from the shell: the core must be the default
 
     # render_slice_configs.py needs jinja2. bootstrap_ubuntu.sh installs it with
     # `pip --user`, which root's python3 does not see. Borrow the invoking
@@ -634,6 +640,33 @@ def check_ovs_meters(rnd: Round) -> None:
     if not ok:
         rnd.log(f"  OVS meters: requested={'on' if want else 'off'}, switch has {rates or 'none'}")
         raise RoundInvalid("ovs_meters_mismatch")
+
+
+def check_a2_gnb2(rnd: Round) -> None:
+    """A2's second gNB is up and connected to the AMF exactly when requested.
+
+    With --a2-gnb2 the AMF sees two gNBs (the topology differs from the
+    baseline's, so the manifest records config.a2_gnb2); without it a gnb2 left
+    running would change the core's load behind the manifest's back.
+    """
+    want = rnd.args.a2_gnb2
+    running = rnd.run(["docker", "inspect", "-f", "{{.State.Running}}", "gnb2"]).stdout.strip() == "true"
+    ng_setup = False
+    if running:
+        for _ in range(15):
+            log = rnd.run(["docker", "logs", "gnb2"], out="gnb2_log_at_start.txt").stdout
+            if "NG Setup procedure is successful" in log:
+                ng_setup = True
+                break
+            time.sleep(2)
+    ok = (running and ng_setup) if want else not running
+    rnd.manifest["checks"]["a2_gnb2"] = {"ok": ok, "requested": want, "running": running,
+                                         "ng_setup": ng_setup}
+    rnd.save_manifest()
+    if not ok:
+        rnd.log(f"  A2 gnb2: requested={'on' if want else 'off'}, running={running}, "
+                f"NG setup={ng_setup}")
+        raise RoundInvalid("a2_gnb2_mismatch")
 
 
 RLF_RE = re.compile(r"radio link failure|signal lost", re.I)
@@ -806,7 +839,7 @@ def collect(rnd: Round) -> None:
     rnd.run(["ovs-ofctl", "-O", "OpenFlow13", "meter-stats", "s1"], out=f"{c}ovs_meter_stats.txt")
     rnd.run(["ovs-ofctl", "-O", "OpenFlow13", "dump-meters", "s1"], out=f"{c}ovs_meters.txt")
     rnd.run(["iptables-legacy", "-L", "FORWARD", "-n", "-v", "-x"], out=f"{c}host_forward_legacy.txt")
-    for name in ["amf", "gnb"] + [f"smf{s.index}" for s in rnd.specs] + [f"upf{s.index}" for s in rnd.specs]:
+    for name in ["amf", "gnb"] + (["gnb2"] if rnd.args.a2_gnb2 else []) + [f"smf{s.index}" for s in rnd.specs] + [f"upf{s.index}" for s in rnd.specs]:
         rnd.run(["docker", "logs", "--tail", "300", name], out=f"{c}log_{name}.txt")
     try:
         user = os.getenv("FAIR5G_ONOS_USER", "onos")
@@ -890,6 +923,9 @@ def parse_args():
     p.add_argument("--ping-interval", type=float, default=PROTOCOL["ping_interval_s"])
     p.add_argument("--ovs-meters", action="store_true",
                    help="also install the OVS slice meters (ablation; off in the protocol)")
+    p.add_argument("--a2-gnb2", action="store_true",
+                   help="also start A2's second gNB (attackers only, off the OVS switch); "
+                        "recorded as config.a2_gnb2, a different topology from the baseline")
     args = p.parse_args()
     if args.omit < 0:
         p.error("--omit must be >= 0")
@@ -949,6 +985,7 @@ def main() -> int:
                 run_verify(rnd, up_env)
                 check_sessions(rnd)
                 check_ovs_meters(rnd)
+                check_a2_gnb2(rnd)
                 check_radio(rnd, "verify")
                 record_images(rnd)
             with rnd.phase("settle"):

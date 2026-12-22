@@ -21,6 +21,11 @@ PER_SLICE_TEMPLATES = {"smf.yaml.j2": "smf{index}.yaml", "upf.yaml.j2": "upf{ind
 # ue.yaml deixou de ser por fatia: cada UE tem seu proprio arquivo, porque cada
 # um precisa de SUPI/IMSI unico. Renderizado no laco dedicado em render_all().
 PER_UE_TEMPLATE = ("ue.yaml.j2", "{name}.yaml")
+# A2's second gNB (only started with --a2-gnb2, docker-compose.a2-gnb2.yaml):
+# same template, slices, PLMN and TAC as gnb; its own cell (NCI 0x20, so gNB id
+# 2), radio side on the fair5g-attack network, N2 on the core network. Always
+# rendered: down_v0.sh needs the file to tear the optional service down.
+GNB2_PARAMS = {"nci": "0x000000020", "link_ip": "gnb2.attack", "n2_ip": "gnb2.ueransim.org"}
 
 
 def make_env():
@@ -45,6 +50,10 @@ def render_all(count, ues_per_slice=None, runtime_dir=RUNTIME_DIR, compose_dir=C
         out_path = runtime_dir / out_name
         out_path.write_text(content)
         written.append(out_path)
+
+    out_path = runtime_dir / "gnb2.yaml"
+    out_path.write_text(env.get_template("gnb.yaml.j2").render(slices=specs, **GNB2_PARAMS))
+    written.append(out_path)
 
     for template_name, out_pattern in PER_SLICE_TEMPLATES.items():
         template = env.get_template(template_name)

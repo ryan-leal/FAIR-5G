@@ -38,5 +38,24 @@ class HeldReleasesTest(unittest.TestCase):
         self.assertEqual(sw.held_releases(pk), [])
 
 
+class CapturesTest(unittest.TestCase):
+    def test_one_capture_per_gnb_or_the_old_single_one(self):
+        import tempfile
+        d = Path(tempfile.mkdtemp())
+        self.assertEqual(sw.captures(d), [])
+        (d / "ngap.pcap").write_bytes(b"")
+        self.assertEqual([g for g, _ in sw.captures(d)], ["gnb"])
+        (d / "ngap_gnb.pcap").write_bytes(b"")
+        (d / "ngap_gnb2.pcap").write_bytes(b"")
+        self.assertEqual([g for g, _ in sw.captures(d)], ["gnb", "gnb2"])
+
+    def test_block_stats(self):
+        rel = [(10.5, 0.2, "a", "b"), (11.0, 0.2, "a", "b"), (30.0, 0.2, "a", "b")]
+        st = sw.block_stats(rel, 10.0, 20.0)
+        self.assertEqual(st["stalls"], 2)
+        self.assertAlmostEqual(st["stalled_pct"], 4.0)
+        self.assertAlmostEqual(st["per_s"], 0.2)
+
+
 if __name__ == "__main__":
     unittest.main()

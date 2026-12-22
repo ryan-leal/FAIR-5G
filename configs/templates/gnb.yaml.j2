@@ -1,16 +1,18 @@
 mcc: '001'
 mnc: '01'
 
-nci: '0x000000010'
+nci: '{{ nci | default("0x000000010") }}'
 idLength: 32
 tac: 1
 
 # linkIp = interface do link de rádio simulado com os UEs -> rede de ACESSO.
 # ngapIp/gtpIp = N2 (AMF) e N3 (UPF) -> rede do CORE.
 # Essa separação é o que mantém o core inalcançável a partir de um UE.
-linkIp: gnb.access
-ngapIp: gnb.ueransim.org
-gtpIp: gnb.ueransim.org
+# gnb2 (A2, só com --a2-gnb2) usa o mesmo template com nci 0x20 e linkIp na
+# rede fair5g-attack: veja GNB2_PARAMS em scripts/render_slice_configs.py.
+linkIp: {{ link_ip | default("gnb.access") }}
+ngapIp: {{ n2_ip | default("gnb.ueransim.org") }}
+gtpIp: {{ n2_ip | default("gnb.ueransim.org") }}
 
 amfConfigs:
   - address: amf.open5gs.org

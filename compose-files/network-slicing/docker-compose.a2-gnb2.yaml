@@ -1,0 +1,49 @@
+# A2 only: a second gNB for the registration-storm generators.
+#
+# Merged by scripts/up_v0.sh only when FAIR5G_A2_GNB2=1 (`./fair5g up --a2-gnb2`,
+# `campaign.py --a2-gnb2`); down_v0.sh always includes it so a gnb2 left behind
+# is torn down. With one gNB the attackers shared the victim's RLS socket and
+# N2 SCTP association, and the coupling measured was the gNB's, not the core's
+# (measurements/2026-12-22_a2_sctp/). Here the attackers get their own radio
+# network and their own N2 association; what the slices still share is the
+# core (AMF, AUSF, UDM, UDR, NRF...).
+#
+# The victim's path is unchanged: gnb2 is not on fair5g-access, the OVS switch
+# and ONOS do not see it, and M1-M4 are untouched. gnb2 does not route
+# (ip_forward=0), like gnb.
+services:
+  gnb2:
+    container_name: gnb2
+    image: "ghcr.io/borjis131/gnb:v3.2.7"
+    command: "-c /UERANSIM/config/gnb.yaml"
+    sysctls:
+      net.ipv4.ip_forward: 0
+    networks:
+      open5gs:
+        aliases:
+          - gnb2.ueransim.org
+      fair5g-attack:
+        aliases:
+          - gnb2.attack
+    configs:
+      - source: gnb2_config
+        target: /UERANSIM/config/gnb.yaml
+    depends_on:
+      - amf
+
+networks:
+  # Radio side of gnb2: only gnb2 and the generators (scripts/a2/attackers.py,
+  # containers a2-atk-N). internal: no gateway to the host or the internet.
+  fair5g-attack:
+    name: fair5g-attack
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.name: br-attack
+    ipam:
+      config:
+        - subnet: 10.35.0.0/24
+
+configs:
+  gnb2_config:
+    file: ../../configs/runtime/gnb2.yaml

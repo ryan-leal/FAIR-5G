@@ -128,6 +128,16 @@ class SummarizeTest(unittest.TestCase):
         self.assertIn("[WARN] valid rounds mix offered_reg_s", text)
         self.assertEqual(sp.main([str(self.dir), "--out", str(self.dir / "o")]), 2)
 
+    def test_old_shared_gnb_rounds_do_not_pool_with_gnb2_rounds(self):
+        # rounds of 2026-12-22 record no via/generators: never pooled with new ones
+        self.make_round("r001", "valid", {"i0": [20], "storm": [40]})
+        self.make_round("r002", "valid", {"i0": [20], "storm": [40]})
+        m = self.dir / "r002" / "meta.txt"
+        m.write_text(m.read_text() + "via=gnb2 generators=2 gen_cpus=1.0 amf_sack_ms=default\n")
+        with self.assertRaises(sp.MixedRoundsError) as cm:
+            sp.summarize(self.dir)
+        self.assertIn("via", str(cm.exception))
+
     def test_missing_files_do_not_crash(self):
         d = self.dir / "r001"
         d.mkdir()

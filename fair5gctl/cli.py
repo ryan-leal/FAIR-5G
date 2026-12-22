@@ -384,13 +384,16 @@ STATE_FILE = REPO_ROOT / ".fair5g_state.json"
 
 
 def write_state(run_id: str, slice_count: int, config_dir: str = "",
-                ues_per_slice=None, ovs_meters: bool = False) -> None:
+                ues_per_slice=None, ovs_meters: bool = False, a2_gnb2: bool = False,
+                a2_amf_sack_ms=None) -> None:
     payload = {
         "run_id": run_id,
         "slice_count": int(slice_count),
         "ues_per_slice": ues_per_slice,
         "config_dir": config_dir,
         "ovs_meters": bool(ovs_meters),
+        "a2_gnb2": bool(a2_gnb2),
+        "a2_amf_sack_ms": a2_amf_sack_ms,
         "started_at": datetime.now(timezone.utc).isoformat(),
     }
     try:
@@ -448,6 +451,21 @@ def main():
               "Desligado por padrao: o AMBR ja e aplicado pelo gNB, e o meter no "
               "radio simulado descarta os heartbeats do UERANSIM e pode derrubar o UE "
               "(issue #41). Use para a ablacao ou para o limite agregado por fatia."),
+    )
+    p_up.add_argument(
+        "--a2-gnb2",
+        action="store_true",
+        help=("Sobe tambem o gnb2 do experimento A2 (FAIR5G_A2_GNB2=1): um segundo gNB, "
+              "so para os geradores da tempestade de registros, na rede fair5g-attack. "
+              "Fica fora do OVS/ONOS; o caminho dos UEs nao muda."),
+    )
+    p_up.add_argument(
+        "--a2-amf-sack-ms",
+        type=int,
+        default=None,
+        help=("So para a comparacao do A2: net.sctp.sack_timeout do AMF, em ms (1-500; "
+              "o padrao do kernel e 200), definido na criacao do conteiner "
+              "(FAIR5G_A2_AMF_SACK_MS). O proximo up sem a opcao volta ao padrao."),
     )
     p_up.add_argument(
         "--detach",
@@ -530,6 +548,17 @@ def main():
         meters_on = (getattr(args, "ovs_meters", False)
                      or env.get("FAIR5G_OVS_METERS", "0").strip().lower() in ("1", "true", "yes", "on"))
         env["FAIR5G_OVS_METERS"] = "1" if meters_on else "0"
+        gnb2_on = (getattr(args, "a2_gnb2", False)
+                   or env.get("FAIR5G_A2_GNB2", "0").strip().lower() in ("1", "true", "yes", "on"))
+        env["FAIR5G_A2_GNB2"] = "1" if gnb2_on else "0"
+        # only from the command line: a value left in the shell must not change the core
+        env.pop("FAIR5G_A2_AMF_SACK_MS", None)
+        sack_ms = getattr(args, "a2_amf_sack_ms", None)
+        if sack_ms is not None:
+            if not 1 <= sack_ms <= 500:
+                print("[ERRO] --a2-amf-sack-ms deve estar entre 1 e 500")
+                raise SystemExit(1)
+            env["FAIR5G_A2_AMF_SACK_MS"] = str(sack_ms)
         log_file = out / "up.log"
         run_simple("sudo -v")
         detach = getattr(args, "detach", False)
@@ -537,7 +566,8 @@ def main():
             env["FAIR5G_DETACH"] = "1"
         write_state(run_id, env["FAIR5G_SLICE_COUNT"], env.get("FAIR5G_CONFIG_DIR", ""),
                     env.get("FAIR5G_UES_PER_SLICE"),
-                    ovs_meters=meters_on)
+                    ovs_meters=meters_on, a2_gnb2=gnb2_on,
+                    a2_amf_sack_ms=env.get("FAIR5G_A2_AMF_SACK_MS"))
 
         if detach:
             pid_file = REPO_ROOT / ".fair5g_topology.pid"

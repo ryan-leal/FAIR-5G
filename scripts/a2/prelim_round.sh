@@ -23,8 +23,10 @@
 # counters. The storm block seeds COUNT attackers and starts them 20 s before
 # the victim cycles; after it the attackers stop and the AMF gets 30 s.
 #
-# PROTOTYPE LIMITATION: the attackers join the victim's gNB (shared RLS socket
-# and NGAP association), see attackers.py.
+# Generators: A2_VIA / A2_GENERATORS / A2_GEN_CPUS / A2_AMF_SACK_MS, see
+# common.sh. Default A2_VIA=gnb2: the attackers register through A2's second
+# gNB (`up --a2-gnb2`) and share only the core with the victim. A2_VIA=gnb is
+# the prototype of 2026-12-22 (attackers on the victim's gNB).
 set -u
 export LC_ALL=C   # mawk reads and prints numbers with the locale (pt_BR: "3,5")
 OUT=${1:?OUT_DIR}; ORDER=${2:?ORDER}; COUNT=${3:?COUNT}; BATCH=${4:?BATCH_S}
@@ -32,6 +34,8 @@ CYCLES=${5:-8}; INTERVAL=${6:-8}
 SETTLE=${A2_SETTLE:-60}
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=${FAIR5G_REPO:-$(cd "$HERE/../.." && pwd)}
+. "$HERE/common.sh"
+a2_check_count "$COUNT"
 case "$ORDER" in i0,storm|storm,i0) ;; *) echo "ORDER must be i0,storm or storm,i0"; exit 2;; esac
 [ -e "$OUT" ] && { echo "$OUT exists"; exit 2; }
 mkdir -p "$OUT"
@@ -62,15 +66,18 @@ trap 'STATUS=interrupted; exit 130' INT TERM
   echo "clocksource=$(cat /sys/devices/system/clocksource/clocksource0/current_clocksource)"
   # pathspec "." = scripts/a2 (git -C runs from $HERE)
   echo "a2_commit=$(git -C "$HERE" rev-parse --short HEAD) a2_dirty=$(git -C "$HERE" status --porcelain -- . | wc -l) a2_diff_sha1=$(git -C "$HERE" diff HEAD -- . | sha1sum | cut -c1-12)"
-  echo "attacker_cpus=1.0 attacker_tempo_ms=$(( 1000 * BATCH / COUNT ))"
-  echo "repo=$REPO repo_commit=$(git -C "$REPO" rev-parse --short HEAD)"
+  a2_meta
+  echo "attacker_cpus=$A2_GEN_CPUS attacker_tempo_ms=$(( 1000 * BATCH * A2_GENERATORS / COUNT ))"
 } | tee "$OUT/meta.txt"
 
 cd "$REPO" || exit 1
 sudo ./fair5g down >/dev/null 2>&1
-say "up --ues-per-slice 1,2"
-if ! sudo ./fair5g up --detach --ues-per-slice 1,2 >"$OUT/up.log" 2>&1; then
+say "up ${UP_ARGS[*]}"
+if ! sudo ./fair5g up "${UP_ARGS[@]}" >"$OUT/up.log" 2>&1; then
   STATUS=invalid:up_failed; exit 3
+fi
+if ! why=$(a2_check_env "$OUT/meta.txt"); then
+  say "environment check failed: $why"; STATUS=invalid:$why; exit 3
 fi
 for c in ue1 ue2_1 ue2_2; do
   n=0
@@ -112,7 +119,7 @@ block() {
   say "== block $name"
   if [ "$name" = storm ]; then
     $A2 seed --count "$COUNT" || { STATUS=invalid:attack_seed_failed; exit 3; }
-    $A2 start --count "$COUNT" --batch-seconds "$BATCH" || { STATUS=invalid:attack_start_failed; exit 3; }
+    $A2 start --count "$COUNT" --batch-seconds "$BATCH" "${START_ARGS[@]}" || { STATUS=invalid:attack_start_failed; exit 3; }
     sleep 20
   fi
   $A2 amf-counters > "$OUT/amf_${name}_before.json"; date +%s.%N > "$OUT/amf_${name}_before.t"
@@ -134,9 +141,8 @@ block() {
   [ $rc -eq 0 ] || { say "negative control ping failed (rc=$rc)"; STATUS=invalid:negctl_failed:ping; exit 3; }
   wait "$STATS_PID"
   if [ "$name" = storm ]; then
-    [ "$(docker inspect -f '{{.State.Running}}' a2-atk 2>/dev/null)" = true ] \
-      || { STATUS=invalid:attacker_not_running; exit 3; }
-    docker exec a2-atk sh -c 'cat /tmp/atk_batches.log; tail -40 /tmp/atk_batch.log' > "$OUT/atk_tail.txt" 2>&1
+    $A2 check > "$OUT/atk_check.txt" 2>&1 || { STATUS=invalid:attacker_not_running; exit 3; }
+    $A2 logs > "$OUT/atk_tail.txt" 2>&1
     rate_ok storm | tee "$OUT/attack_rate.txt"
     [ "${PIPESTATUS[0]}" -eq 0 ] || { STATUS=invalid:attack_rate_shortfall; exit 3; }
     $A2 stop
@@ -160,8 +166,10 @@ for c in ue1 ue2_1; do
 done
 docker exec mn.ue2_2 cat /tmp/a2_nrcli.log > "$OUT/nrcli.log" 2>&1
 docker logs --tail 400 amf > "$OUT/amf_log_tail.txt" 2>&1
-docker logs --tail 200 gnb > "$OUT/gnb_log_tail.txt" 2>&1
-docker exec gnb cat /proc/net/snmp > "$OUT/gnb_snmp.txt" 2>&1
+for g in $GNBS; do
+  docker logs --tail 200 $g > "$OUT/${g}_log_tail.txt" 2>&1
+  docker exec $g cat /proc/net/snmp > "$OUT/${g}_snmp.txt" 2>&1
+done
 if [ -n "$RLF" ]; then STATUS="invalid:radio_link_failure:${RLF# }"; exit 3; fi
 STATUS=valid
 exit 0

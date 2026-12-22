@@ -6,6 +6,7 @@
 configs/runtime/
 runs/
 compose-files/network-slicing/docker-compose.slices.generated.yaml
+compose-files/network-slicing/docker-compose.a2-amf-sack.generated.yaml
 open5gs/seed/subscribers.generated.js
 
 # python
