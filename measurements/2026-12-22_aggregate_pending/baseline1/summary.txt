@@ -1,0 +1,89 @@
+== CAMPAIGN baseline1: 8 rounds; 8 complete and conformant: 8 valid, 0 invalid (0.0%); 8 counted in the statistics
+   invalid rate = invalid / (complete and conformant); counted = those valid
+[WARN] 8 counted rounds have no host state (schema < 2: no boot id, no host_degraded check), so one boot and a healthy VM cannot be verified: r001, r002, r003, r004, r005, r006, r007, r008
+[WARN] 8 counted rounds without the host check have an idle ping median above 3.0 ms (the #45 limit; a degraded VM, #44?): r001 (3.86 ms), r002 (3.455 ms), r003 (3.58 ms), r004 (3.59 ms), r005 (3.58 ms), r006 (3.505 ms), r007 (3.58 ms), r008 (3.59 ms)
+
+== CONFIGURATIONS (every distinct one, all rounds)
+51be38b3: 8 rounds, 8 eligible, 8 counted
+    slices=2 ues_per_slice=1,1 ambr_mbps=s1:100/50,s2:10/10 ovs_meters=False settle_s=60 idle_s=120 iperf_duration_s=30 iperf_omit_s=2 iperf_protocol=tcp ping_interval_s=0.2 max_idle_ping_ms=None gap_s=5 stall_min_zero_intervals=3
+
+== ROUND AUDIT
+round  class         valid  config   commit   boot     idle ms loss%   min  main cause / reasons
+r001   eligible      True   51be38b3 6126cf9d -           3.86   0.0   8.8  -
+r002   eligible      True   51be38b3 6126cf9d -           3.46   0.0   8.2  -
+r003   eligible      True   51be38b3 6126cf9d -           3.58   0.0   8.0  -
+r004   eligible      True   51be38b3 6126cf9d -           3.59   0.0   8.0  -
+r005   eligible      True   51be38b3 6126cf9d -           3.58   0.0   8.0  -
+r006   eligible      True   51be38b3 6126cf9d -           3.50   0.0   8.1  -
+r007   eligible      True   51be38b3 6126cf9d -           3.58   0.0   8.0  -
+r008   eligible      True   51be38b3 6126cf9d -           3.59   0.0   8.0  -
+distinct commits: ['6126cf9dd93a']
+distinct boot ids: ['None']
+distinct host profiles: ['None']
+
+== INVALID ROUNDS (eligible) AND MAIN CAUSE
+none
+
+== IPERF3 TCP, received Mbps (per round, across rounds)
+phase       dir  sl ue       n miss      mean  ± CI95      sd   CV%    median       p95       min       max
+slice1      up    1 ue1      8    0     49.10    0.16    0.19   0.4     49.06     49.38     48.86     49.39
+slice1      down  1 ue1      8    0     60.57    1.19    1.42   2.4     61.03     61.54     57.20     61.59
+slice2      up    2 ue2      8    0      9.63    0.00    0.00   0.0      9.63      9.63      9.63      9.63
+slice2      down  2 ue2      8    0      9.63    0.00    0.00   0.0      9.63      9.63      9.63      9.63
+concurrent  up    1 ue1      8    0     42.15    0.91    1.09   2.6     42.40     43.08     39.65     43.24
+concurrent  up    2 ue2      8    0      9.63    0.01    0.01   0.2      9.63      9.65      9.60      9.66
+concurrent  down  1 ue1      8    0     43.16    0.64    0.77   1.8     42.98     44.21     42.11     44.21
+concurrent  down  2 ue2      8    0      9.63    0.00    0.00   0.0      9.63      9.63      9.62      9.63
+
+== IPERF3 retransmits per test
+phase       dir  sl ue       n miss      mean  ± CI95      sd   CV%    median       p95       min       max
+slice1      up    1 ue1      8    0      1159     101     120  10.4      1194      1247       877      1258
+slice1      down  1 ue1      8    0       232      26      31  13.2       240       272       196       282
+slice2      up    2 ue2      8    0      2211      93     111   5.0      2252      2310      1975      2318
+slice2      down  2 ue2      8    0      2541      61      73   2.9      2548      2614      2391      2615
+concurrent  up    1 ue1      8    0       219      24      29  13.2       218       259       185       267
+concurrent  up    2 ue2      8    0       727      22      26   3.6       725       757       687       758
+concurrent  down  1 ue1      8    0       227      26      31  13.5       220       274       195       287
+concurrent  down  2 ue2      8    0       776      30      36   4.6       772       823       723       824
+
+== PING, median RTT ms of each round
+phase       dir  sl ue       n miss      mean  ± CI95      sd   CV%    median       p95       min       max
+idle        -     1 ue1      8    0      3.56    0.10    0.12   3.5      3.51      3.76      3.46      3.85
+idle        -     2 ue2      8    0      3.59    0.10    0.12   3.4      3.58      3.77      3.45      3.86
+concurrent  up    1 ue1      8    0     16.99    0.45    0.53   3.1     16.88     17.83     16.40     18.15
+concurrent  up    2 ue2      8    0     14.66    0.55    0.66   4.5     14.80     15.46     13.75     15.65
+concurrent  down  1 ue1      8    0     18.43    0.37    0.45   2.4     18.30     19.14     17.90     19.40
+concurrent  down  2 ue2      8    0     13.91    0.27    0.33   2.3     13.82     14.28     13.40     14.30
+
+== PING, p95 RTT ms of each round
+phase       dir  sl ue       n miss      mean  ± CI95      sd   CV%    median       p95       min       max
+idle        -     1 ue1      8    0      4.76    0.42    0.50  10.5      4.62      5.57      4.29      5.91
+idle        -     2 ue2      8    0      4.77    0.36    0.43   8.9      4.63      5.47      4.46      5.76
+concurrent  up    1 ue1      8    0     26.31    1.42    1.70   6.4     25.98     28.83     24.42     29.11
+concurrent  up    2 ue2      8    0     23.52    1.15    1.38   5.9     23.63     25.10     21.52     25.33
+concurrent  down  1 ue1      8    0     27.27    0.90    1.08   4.0     27.11     28.84     25.84     29.23
+concurrent  down  2 ue2      8    0     23.07    0.83    1.00   4.3     23.51     23.88     21.50     23.92
+
+== PING, loss %
+phase       dir  sl ue       n miss      mean  ± CI95      sd   CV%    median       p95       min       max
+idle        -     1 ue1      8    0      0.00    0.00    0.00     -      0.00      0.00      0.00      0.00
+idle        -     2 ue2      8    0      0.00    0.00    0.00     -      0.00      0.00      0.00      0.00
+concurrent  up    1 ue1      8    0      0.16    0.24    0.29 185.2      0.00      0.62      0.00      0.62
+concurrent  up    2 ue2      8    0      0.08    0.18    0.22 282.8      0.00      0.40      0.00      0.62
+concurrent  down  1 ue1      8    0      0.31    0.28    0.33 106.9      0.31      0.62      0.00      0.62
+concurrent  down  2 ue2      8    0      0.23    0.27    0.32 138.0      0.00      0.62      0.00      0.62
+
+== CPU AND PRESSURE PER PHASE (mean across counted rounds)
+down_pre               busy  20.6%  cpu_some   3.1%  steal  0.0%  io_some  0.0%  duration    2.8 s
+up                     busy  75.5%  cpu_some  47.6%  steal  0.0%  io_some  0.4%  duration   83.9 s
+verify                 busy  54.7%  cpu_some  26.3%  steal  0.0%  io_some  0.1%  duration    2.0 s
+settle                 busy   6.3%  cpu_some   2.2%  steal  0.0%  io_some  0.0%  duration   60.0 s
+idle                   busy   7.2%  cpu_some   2.6%  steal  0.0%  io_some  0.0%  duration  120.6 s
+per_slice_s1_up        busy  87.0%  cpu_some  59.0%  steal  0.0%  io_some  0.0%  duration   32.5 s
+per_slice_s1_down      busy  91.6%  cpu_some  68.4%  steal  0.0%  io_some  0.0%  duration   32.6 s
+per_slice_s2_up        busy  39.1%  cpu_some  14.3%  steal  0.0%  io_some  0.0%  duration   32.5 s
+per_slice_s2_down      busy  40.3%  cpu_some  14.8%  steal  0.0%  io_some  0.0%  duration   32.7 s
+concurrent_up          busy  91.9%  cpu_some  70.8%  steal  0.0%  io_some  0.0%  duration   32.8 s
+concurrent_down        busy  92.9%  cpu_some  75.4%  steal  0.0%  io_some  0.0%  duration   32.9 s
+collect                busy  45.4%  cpu_some  16.5%  steal  0.0%  io_some  0.0%  duration    1.1 s
+down                   busy  57.2%  cpu_some  32.1%  steal  0.0%  io_some  0.5%  duration   20.5 s

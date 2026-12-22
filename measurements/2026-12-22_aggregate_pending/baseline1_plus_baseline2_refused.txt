@@ -1,0 +1,16 @@
+$ python3 scripts/aggregate_campaign.py b12 --out-dir /tmp/b12   # baseline1 r001-r008 + baseline2 as r101-r110
+[ERROR] b12: 18 eligible rounds have no host state (no boot id, so no host_degraded check: schema < 2) and the eligible rounds come from 2 guest kernels: 6.8.0-138-generic (8 rounds), 6.8.0-149-generic (10 rounds). They may mix a degraded VM with a healthy one (#44).
+Use --allow-mixed-hosts to pool them anyway (the summary then carries a [WARN]).
+exit 2
+
+$ ... --allow-mixed-hosts
+== CAMPAIGN b12: 18 rounds; 18 complete and conformant: 17 valid, 1 invalid (5.6%); 17 counted in the statistics
+   invalid rate = invalid / (complete and conformant); counted = those valid
+[WARN] --allow-mixed-hosts overrode a refusal: 18 eligible rounds have no host state (no boot id, so no host_degraded check: schema < 2) and the eligible rounds come from 2 guest kernels: 6.8.0-138-generic (8 rounds), 6.8.0-149-generic (10 rounds). They may mix a degraded VM with a healthy one (#44).
+[WARN] counted rounds mix 2 values of kernel: 6.8.0-138-generic (8 rounds), 6.8.0-149-generic (9 rounds)
+[WARN] 17 counted rounds have no host state (schema < 2: no boot id, no host_degraded check), so one boot and a healthy VM cannot be verified: r001, r002, r003, r004, r005, r006, r007, r008, r101, r102, r103, r104, r105, r106, r107, r109, r110
+[WARN] 8 counted rounds without the host check have an idle ping median above 3.0 ms (the #45 limit; a degraded VM, #44?): r001 (3.86 ms), r002 (3.455 ms), r003 (3.58 ms), r004 (3.59 ms), r005 (3.58 ms), r006 (3.505 ms), r007 (3.58 ms), r008 (3.59 ms)
+
+...
+slice1      down  1 ue1     17    0     79.33    9.38   18.25  23.0     95.45     96.19     57.20     96.35
+exit 0
