@@ -481,7 +481,8 @@ class AggregateTest(unittest.TestCase):
         a["tests"][0]["rtt_ms"]["median"] = 3.86
         a["tests"][0]["loss_pct"] = 0.5
         self.write(a, b)
-        text = agg.aggregate(self.camp, self.camp)
+        # Refused by default since 2026-12-22 (decision 20), a [WARN] on request.
+        text = agg.aggregate(self.camp, self.camp, allow_high_idle_ping=True)
         rows = self.rounds_csv(self.camp)
         self.assertEqual((rows["r001"]["idle_ping_worst_median_ms"],
                           rows["r001"]["idle_ping_worst_loss_pct"],
@@ -490,6 +491,123 @@ class AggregateTest(unittest.TestCase):
         self.assertIn("[WARN] 1 counted rounds without the host check have an idle ping median "
                       "above 3.0 ms", text)
         self.assertIn("r001 (3.86 ms)", text)
+
+    # ── decision 20 (2026-12-22): refuse schema-1 rounds above the idle-ping limit
+
+    def _schema1_high_idle(self, med=3.45):
+        a = manifest("r001", schema=1, boot_id=None, host_profile=None)
+        b = manifest("r002", schema=1, boot_id=None, host_profile=None)
+        for m in (a, b):
+            m["checks"] = {}
+            m["host"]["kernel"] = "6.8.0-138-generic"
+        a["tests"][0]["rtt_ms"]["median"] = med
+        return a, b
+
+    def test_schema1_round_above_3ms_is_refused(self):
+        self.write(*self._schema1_high_idle())
+        with self.assertRaises(agg.UnjudgedHostError) as cm:
+            agg.aggregate(self.camp, self.camp)
+        self.assertIn("r001 (3.45 ms)", str(cm.exception))
+        self.assertNotIn("r002", str(cm.exception))
+        self.assertFalse((self.camp / "summary.csv").exists())
+
+    def test_schema1_round_at_the_limit_is_not_refused(self):
+        self.write(*self._schema1_high_idle(med=3.0))
+        text = agg.aggregate(self.camp, self.camp)
+        self.assertNotIn("idle ping median above", text)
+
+    def test_main_exits_2_on_high_idle_ping(self):
+        self.write(*self._schema1_high_idle())
+        err = io.StringIO()
+        with redirect_stderr(err):
+            rc = agg.main([str(self.camp), "--quiet"])
+        self.assertEqual(rc, 2)
+        self.assertIn("--allow-high-idle-ping", err.getvalue())
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(agg.main([str(self.camp), "--quiet", "--allow-high-idle-ping"]), 0)
+
+    def test_high_idle_override_is_recorded(self):
+        self.write(*self._schema1_high_idle())
+        text = agg.aggregate(self.camp, self.camp, allow_high_idle_ping=True)
+        self.assertIn("[WARN] --allow-high-idle-ping overrode a refusal: 1 counted rounds", text)
+        self.assertIn("[WARN] 1 counted rounds without the host check have an idle ping", text)
+
+    def test_high_idle_round_that_does_not_count_is_not_refused(self):
+        a, b = self._schema1_high_idle()
+        a["validity"] = {"valid": False, "reasons": ["radio_link_failure:ue1"]}
+        self.write(a, b)
+        agg.aggregate(self.camp, self.camp)
+
+    def test_high_idle_with_the_host_check_is_not_refused_but_a_loose_limit_warns(self):
+        # schema >= 2 rounds were judged by campaign.py; schema 2 used 5.0 ms,
+        # which misses the degraded state (3.45-3.86 ms): a [WARN], no refusal.
+        m = manifest("r001", schema=2)
+        m["checks"]["host_degraded"].update(worst_median_ms=4.0, max_idle_ping_ms=5.0)
+        self.write(m)
+        text = agg.aggregate(self.camp, self.camp)
+        self.assertNotIn("overrode", text)
+        self.assertIn("[WARN] 1 counted rounds were judged with an idle-ping limit above 3.0 ms",
+                      text)
+        self.assertIn("r001 (4.0 ms, limit 5.0)", text)
+
+    def test_disabled_host_check_with_high_idle_warns(self):
+        m = manifest("r001", schema=3)
+        m["checks"]["host_degraded"].update(worst_median_ms=4.0, max_idle_ping_ms=0.0,
+                                            enabled=False)
+        self.write(m)
+        self.assertIn("r001 (4.0 ms, limit off)", agg.aggregate(self.camp, self.camp))
+
+    def test_strict_host_check_gives_no_loose_limit_warning(self):
+        m = manifest("r001", schema=3)
+        m["checks"]["host_degraded"].update(worst_median_ms=2.9, max_idle_ping_ms=3.0)
+        n = manifest("r002", schema=2)
+        n["checks"]["host_degraded"].update(worst_median_ms=2.0, max_idle_ping_ms=5.0)
+        self.write(m, n)
+        self.assertNotIn("judged with an idle-ping limit", agg.aggregate(self.camp, self.camp))
+
+    def test_null_idle_median_does_not_crash(self):
+        # a UE without idle replies has median null in schema 1 (review 2026-12-22)
+        a, b = self._schema1_high_idle()
+        a["tests"][0]["rtt_ms"]["median"] = None
+        a["tests"][0]["loss_pct"] = 100.0
+        self.write(a, b)
+        agg.aggregate(self.camp, self.camp)
+        self.assertEqual(self.rounds_csv(self.camp)["r001"]["idle_ping_worst_loss_pct"], "100.0")
+        two = manifest("r001", schema=1, boot_id=None, host_profile=None,
+                       ues=(("ue1", 1), ("ue2", 2)))
+        two["checks"] = {}
+        two["tests"][0]["rtt_ms"]["median"] = None
+        two["tests"][1]["rtt_ms"]["median"] = 3.5
+        self.assertEqual(agg.idle_ping_worst(two)[0], 3.5)
+
+    def test_mixed_hosts_flag_does_not_lift_the_high_idle_refusal(self):
+        self.write(*self._schema1_high_idle())
+        with self.assertRaises(agg.UnjudgedHostError):
+            agg.aggregate(self.camp, self.camp, allow_mixed_hosts=True)
+
+    def test_high_idle_flag_does_not_lift_the_mixed_host_refusal(self):
+        a, b = self._two_kernel_schema1()
+        self.write(a, b)
+        with self.assertRaises(agg.MixedHostError):
+            agg.aggregate(self.camp, self.camp, allow_high_idle_ping=True)
+
+    def test_high_idle_refusal_is_judged_and_tagged_per_configuration(self):
+        a, b = self._schema1_high_idle()
+        c = manifest("r003", schema=3, config={"max_idle_ping_ms": 3.0})   # another config
+        c["host"]["kernel"] = "6.8.0-138-generic"
+        d = self._write_dir("split_high", a, b, c)
+        with self.assertRaises(agg.UnjudgedHostError) as cm:
+            agg.aggregate(d, d, split_by_config=True)
+        self.assertIn("(configuration ", str(cm.exception))
+        text = agg.aggregate(d, d, split_by_config=True, allow_high_idle_ping=True)
+        over = [l for l in text.splitlines() if "--allow-high-idle-ping overrode" in l]
+        self.assertEqual(len(over), 1)
+        self.assertTrue(over[0].startswith("[WARN] config "))
+        self.assertIn("r001 (3.45 ms)", over[0])
+        # the clean configuration alone is not refused
+        clean = self._write_dir("split_clean", manifest("r003", schema=3,
+                                                       config={"max_idle_ping_ms": 3.0}))
+        agg.aggregate(clean, clean, split_by_config=True)
 
     def test_host_check_median_is_preferred(self):
         m = manifest("r001")
@@ -624,6 +742,7 @@ class AggregateTest(unittest.TestCase):
 RUNS = Path(os.environ.get("FAIR5G_RUNS_DIR", REPO_ROOT / "runs"))
 BASELINE2 = RUNS / "baseline2"
 CHECK45 = RUNS / "check45"
+BASELINE1 = RUNS / "baseline1"
 
 
 def slice1_down(out):
@@ -650,6 +769,22 @@ class Baseline2RegressionTest(unittest.TestCase):
         self.assertEqual((row["n"], row["n_missing"]), ("9", "0"))
         self.assertEqual(f"{float(row['mean']):.2f}", "96.00")
         self.assertEqual(f"{float(row['ci95']):.2f}", "0.18")
+
+
+@unittest.skipUnless((BASELINE1 / "r001" / "manifest.json").exists(),
+                     "runs/baseline1 not here (set FAIR5G_RUNS_DIR)")
+class Baseline1RefusalTest(unittest.TestCase):
+    """baseline1 (degraded VM, schema 1, idle 3.45-3.86 ms) is refused (decision 20)."""
+
+    def test_refused_unless_allowed(self):
+        out = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, out)
+        with self.assertRaises(agg.UnjudgedHostError) as cm:
+            agg.aggregate(BASELINE1, out)
+        self.assertIn("8 counted rounds", str(cm.exception))
+        text = agg.aggregate(BASELINE1, out, allow_high_idle_ping=True)
+        self.assertIn("--allow-high-idle-ping overrode a refusal", text)
+        self.assertEqual(f"{float(slice1_down(out)['mean']):.1f}", "60.6")
 
 
 @unittest.skipUnless((CHECK45 / "r001" / "manifest.json").exists(),

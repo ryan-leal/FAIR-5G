@@ -61,8 +61,10 @@ to a meaningless 79 +- 9 Mbps and carry no boot id); --allow-mixed-hosts turns
 that refusal back into a [WARN] that records the override. One kernel does not
 prove one boot (#44 was reproduced on -149): for rounds without the host check
 the worst idle-ping median and loss are taken from their idle ping tests
-(idle_ping_source=tests) and a counted round above IDLE_PING_LIMIT_MS gets a
-[WARN]. With --split-by-config the refusal and the [WARN] lines are judged
+(idle_ping_source=tests), and a counted round above IDLE_PING_LIMIT_MS is
+refused (decision of 2026-12-22: baseline1 is all such rounds);
+--allow-high-idle-ping pools it anyway, with a [WARN] that records the
+override. With --split-by-config the refusals and the [WARN] lines are judged
 per configuration;
 with more than one boot id
 or host profile summary.csv gets boot_ids / host_profiles columns.
@@ -103,7 +105,7 @@ MAIN_CAUSE_PRECEDENCE = ("host_degraded", "idle_ping_no_replies", "idle_ping_los
 FINGERPRINT_EXCLUDED = ("protocol_conformant", "protocol_deviations", "slice_specs")
 
 # Default of campaign.py's --max-idle-ping-ms since schema 3 (calibration of
-# 2026-12-09); used here only to flag rounds that predate the host check.
+# 2026-12-09); used here to refuse rounds that predate the host check.
 IDLE_PING_LIMIT_MS = 3.0
 
 CLASS_ORDER = ("eligible", "nonconformant", "interrupted", "runner_error", "running",
@@ -116,6 +118,10 @@ class MixedConfigError(Exception):
 
 class MixedHostError(Exception):
     """Eligible rounds without host state (schema < 2) come from different kernels."""
+
+
+class UnjudgedHostError(Exception):
+    """Counted rounds without the host check have an idle-ping median above the limit."""
 
 
 # ── statistics ───────────────────────────────────────────────────────────────
@@ -276,6 +282,11 @@ def _is_number(v) -> bool:
     return v is None or (isinstance(v, (int, float)) and not isinstance(v, bool))
 
 
+def _is_value(v) -> bool:
+    """A real number (not None, not a bool): what can be compared with a limit."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
 def shape_problem(m: dict):
     """What the rest of the script would trip on, or None."""
     reasons = (m.get("validity") or {}).get("reasons")
@@ -414,9 +425,9 @@ def idle_ping_worst(m: dict) -> tuple:
     for t in m.get("tests") or []:
         if isinstance(t, dict) and t.get("phase") == "idle" and t.get("kind") == "ping":
             med = (t.get("rtt_ms") or {}).get("median")
-            if _is_number(med):
+            if _is_value(med):          # a UE without replies has median null
                 meds.append(med)
-            if _is_number(t.get("loss_pct")):
+            if _is_value(t.get("loss_pct")):
                 losses.append(t.get("loss_pct"))
     if not meds and not losses:
         return None, None, None
@@ -624,14 +635,17 @@ def mixing_warnings(counted: list) -> list:
         warns.append(f"[WARN] {len(no_state)} counted rounds have no host state (schema < 2: "
                      "no boot id, no host_degraded check), so one boot and a healthy VM "
                      f"cannot be verified: {', '.join(no_state)}")
-    high = [f"{m.get('round')} ({med} ms)" for m in counted
-            for med, _loss, src in [idle_ping_worst(m)]
-            if src == "tests" and _is_number(med) and med > IDLE_PING_LIMIT_MS]
+    high = high_idle_unjudged(counted)
     if high:
         warnings_line = (f"[WARN] {len(high)} counted rounds without the host check have an idle "
                          f"ping median above {IDLE_PING_LIMIT_MS} ms (the #45 limit; a degraded "
                          f"VM, #44?): {', '.join(high)}")
         warns.append(warnings_line)
+    loose = loosely_judged_high_idle(counted)
+    if loose:
+        warns.append(f"[WARN] {len(loose)} counted rounds were judged with an idle-ping limit "
+                     f"above {IDLE_PING_LIMIT_MS} ms (or none) and have a median above it "
+                     f"(a degraded VM, #44?): {', '.join(loose)}")
     dirty = [m.get("round") for m in counted if (m.get("git") or {}).get("dirty")]
     if dirty:
         warns.append(f"[WARN] counted rounds ran on a dirty tree (dirty=True): {', '.join(dirty)}")
@@ -770,6 +784,29 @@ SUMMARY_FIELDS = ["config_id", "phase", "direction", "slice", "ue", "kind", "met
                   "n_missing", "mean", "sd", "ci95", "cv_pct", "median", "p95", "min", "max"]
 
 
+def high_idle_unjudged(rounds: list) -> list:
+    """'rNNN (x ms)' for rounds without the host check whose idle-ping median > the limit."""
+    return [f"{m.get('round')} ({med} ms)" for m in rounds
+            for med, _loss, src in [idle_ping_worst(m)]
+            if src == "tests" and _is_value(med) and med > IDLE_PING_LIMIT_MS]
+
+
+def loosely_judged_high_idle(rounds: list) -> list:
+    """'rNNN (x ms, limit y)' for rounds whose host check used a limit above
+    IDLE_PING_LIMIT_MS (schema 2: 5.0 ms) or was off, and whose idle-ping
+    median is above IDLE_PING_LIMIT_MS: the runner let them through."""
+    out = []
+    for m in rounds:
+        hd = (m.get("checks") or {}).get("host_degraded") or {}
+        med, limit = hd.get("worst_median_ms"), hd.get("max_idle_ping_ms")
+        if not _is_value(med) or med <= IDLE_PING_LIMIT_MS:
+            continue
+        off = hd.get("enabled") is False or not _is_value(limit) or limit <= 0
+        if off or limit > IDLE_PING_LIMIT_MS:
+            out.append(f"{m.get('round')} ({med} ms, limit {'off' if off else limit})")
+    return out
+
+
 def mixed_host_problem(eligible: list):
     """Why eligible rounds cannot be pooled for lack of host state, or None.
 
@@ -788,7 +825,8 @@ def mixed_host_problem(eligible: list):
 
 
 def aggregate(campaign_dir: Path, out_dir: Path, include_nonconformant: bool = False,
-              split_by_config: bool = False, allow_mixed_hosts: bool = False) -> str:
+              split_by_config: bool = False, allow_mixed_hosts: bool = False,
+              allow_high_idle_ping: bool = False) -> str:
     rounds = load_rounds(campaign_dir)
     if not rounds:
         raise SystemExit(f"no rNNN/manifest.json under {campaign_dir}")
@@ -844,6 +882,20 @@ def aggregate(campaign_dir: Path, out_dir: Path, include_nonconformant: bool = F
         overrides.append(tag(cfg, f"[WARN] --allow-mixed-hosts overrode a refusal: {problem}"))
 
     counted_rounds = [m for m in rounds if round_counts(m, include_nonconformant)]
+    for cfg, ms in groups(counted_rounds):
+        high = high_idle_unjudged(ms)
+        if not high:
+            continue
+        where = "" if cfg is None else f" (configuration {cfg})"
+        problem = (f"{len(high)} counted rounds have no host check (schema 1: idle ping read "
+                   f"from the tests) and an idle ping "
+                   f"median above {IDLE_PING_LIMIT_MS} ms, the #45 limit: a degraded VM (#44) "
+                   f"is likely: {', '.join(high)}.")
+        if not allow_high_idle_ping:
+            raise UnjudgedHostError(f"{campaign_dir}{where}: {problem}\nUse "
+                                    "--allow-high-idle-ping to pool them anyway (the summary "
+                                    "then carries a [WARN]).")
+        overrides.append(tag(cfg, f"[WARN] --allow-high-idle-ping overrode a refusal: {problem}"))
     counted_per_cfg = Counter(cfgs[m["round"]] for m in counted_rounds)
     warnings = list(overrides)
     for cfg, ms in groups(counted_rounds):
@@ -892,6 +944,10 @@ def main(argv=None) -> int:
     p.add_argument("--allow-mixed-hosts", action="store_true",
                    help="pool rounds without host state (schema < 2) that come from different "
                         "guest kernels, with a [WARN], instead of refusing them")
+    p.add_argument("--allow-high-idle-ping", action="store_true",
+                   help=f"pool counted rounds without the host check (schema 1) whose idle "
+                        f"ping median is above {IDLE_PING_LIMIT_MS} ms, with a [WARN], instead "
+                        "of refusing them")
     p.add_argument("--quiet", action="store_true", help="do not print the summary")
     args = p.parse_args(argv)
     if not args.campaign_dir.is_dir():
@@ -899,8 +955,9 @@ def main(argv=None) -> int:
     out = args.out_dir or args.campaign_dir
     try:
         text = aggregate(args.campaign_dir, out, args.include_nonconformant,
-                         args.split_by_config, args.allow_mixed_hosts)
-    except (MixedConfigError, MixedHostError) as e:
+                         args.split_by_config, args.allow_mixed_hosts,
+                         args.allow_high_idle_ping)
+    except (MixedConfigError, MixedHostError, UnjudgedHostError) as e:
         print(f"[ERROR] {e}", file=sys.stderr)
         return 2
     except PermissionError as e:
