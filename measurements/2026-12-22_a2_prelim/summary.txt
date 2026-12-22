@@ -1,0 +1,32 @@
+== A2 preliminary: a2prelim: 3 rounds, 3 valid
+   r001: valid  (order i0,storm, boot 6cb487c2, idle ping 0.7845 ms)
+   r002: valid  (order storm,i0, boot 6cb487c2, idle ping 0.9875 ms)
+   r003: valid  (order i0,storm, boot 6cb487c2, idle ping 0.9555 ms)
+
+Times per cycle; a failed cycle counts as inf. reg = registration, reg+pdu = registration + PDU session, total = first log line -> TUN up.
+round  block   offer AMF/s ranUE0    ok reg med reg p95 r+p med tot med tot max slow negctl  ping rlf tmr dreg  failed
+r001   i0          0   0.1      3  8/8     21.0    25.0   234.0     250     258    0   9.62  1.07   0   0    0  -
+r001   storm   20.00  19.5    202  8/8    133.0   219.1   148.0     170    2756    1   9.63  1.07   0   0    0  -
+r002   i0          0   0.1    199  8/8     22.5    30.2   238.0     252     263    0   9.63  1.07   0   0    0  -
+r002   storm   20.00  19.4    200  8/8    142.5   229.2   156.0     181    2767    1   9.63  1.08   0   0    0  -
+r003   i0          0   0.1      3  8/8     20.5    24.6   233.5     250     260    0   9.62  1.07   0   0    0  -
+r003   storm   20.00  19.4    201  8/8    110.5   224.4   126.0     159    2650    1   9.62  1.04   0   0    0  -
+
+== ACROSS VALID ROUNDS (unit = round; n is small: indicative only)
+t_reg median     i0     21.3 (n=3)  storm    128.7 (n=3)  A12(storm>i0) 1.00  per-round i0 ['21.00', '22.50', '20.50'] storm ['133.00', '142.50', '110.50']
+t_reg p95        i0     26.6 (n=3)  storm    224.3 (n=3)  A12(storm>i0) 1.00  per-round i0 ['25.00', '30.20', '24.65'] storm ['219.10', '229.25', '224.45']
+reg+pdu median   i0    235.2 (n=3)  storm    143.3 (n=3)  A12(storm>i0) 0.00  per-round i0 ['234.00', '238.00', '233.50'] storm ['148.00', '156.00', '126.00']
+t_total median   i0    250.7 (n=3)  storm    169.8 (n=3)  A12(storm>i0) 0.00  per-round i0 ['249.50', '252.50', '250.00'] storm ['169.50', '181.00', '159.00']
+t_total p95      i0    258.7 (n=3)  storm   1865.3 (n=3)  A12(storm>i0) 1.00  per-round i0 ['255.90', '260.90', '259.30'] storm ['1879.25', '1901.80', '1814.90']
+t_pdu median     i0    214.0 (n=3)  storm     16.8 (n=3)  A12(storm>i0) 0.00  per-round i0 ['213.00', '214.50', '214.50'] storm ['15.00', '19.00', '16.50']
+fail rate        i0     0.00 (n=3)  storm     0.00 (n=3)  A12(storm>i0) 0.50  per-round i0 ['0.00', '0.00', '0.00'] storm ['0.00', '0.00', '0.00']
+negctl DL Mbps   i0     9.62 (n=3)  storm     9.63 (n=3)  A12(storm>i0) 0.67  per-round i0 ['9.62', '9.63', '9.62'] storm ['9.63', '9.63', '9.62']
+negctl ping ms   i0     1.07 (n=3)  storm     1.06 (n=3)  A12(storm>i0) 0.50  per-round i0 ['1.07', '1.07', '1.07'] storm ['1.07', '1.08', '1.04']
+AMF reg req/s    i0      0.1 (n=3)  storm     19.5 (n=3)  A12(storm>i0) 1.00  per-round i0 ['0.14', '0.14', '0.14'] storm ['19.51', '19.42', '19.44']
+
+== POOLED CYCLES (not independent within a round; failed = inf)
+t_reg    : i0 n=24 median 21.5 p95 25.0 | storm n=24 median 126.5 p95 228.5 | A12(storm>i0) 1.00
+t_reg_pdu: i0 n=24 median 234.5 p95 241.0 | storm n=24 median 140.5 p95 243.0 | A12(storm>i0) 0.20
+t_total  : i0 n=24 median 250.5 p95 259.7 | storm n=24 median 170.0 p95 2740.1 | A12(storm>i0) 0.31
+t_pdu    : i0 n=24 median 214.0 p95 217.0 | storm n=24 median 17.0 p95 27.7 | A12(storm>i0) 0.00
+cycles slower than 1000 ms end to end: i0 0, storm 3

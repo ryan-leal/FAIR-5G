@@ -1,0 +1,1 @@
+10.34.0.0/24 dev eth0 proto kernel scope link src 10.34.0.150 

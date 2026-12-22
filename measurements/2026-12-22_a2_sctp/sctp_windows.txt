@@ -1,0 +1,171 @@
+8003 SCTP packets in the capture
+i0: 19.8 s, 4 stalls >= 50 ms ended by a late SACK (total 0.8 s = 4 % of the block); gaps ms min/median/max 200/203/207; 10.33.33.9 SACKs late, 10.33.33.19 was holding DATA
+storm: 19.9 s, 73 stalls >= 50 ms ended by a late SACK (total 14.9 s = 75 % of the block); gaps ms min/median/max 200/203/209; 10.33.33.9 SACKs late, 10.33.33.19 was holding DATA
+
+== i0 ue2_2.a2cycle01.log reg: 4 ms, 3 SCTP packets
+   +    1.5 ms (gap    1.5)  10.33.33.19 > 10.33.33.9   DATA
+   +    4.2 ms (gap    2.7)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    5.2 ms (gap    0.9)  10.33.33.19 > 10.33.33.9   SACK DATA
+
+== i0 ue2_2.a2cycle01.log pdu: 199 ms, 3 SCTP packets
+   +  198.0 ms (gap  198.0)   10.33.33.9 > 10.33.33.19  SACK
+   +  198.1 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   DATA DATA
+   +  198.6 ms (gap    0.5)   10.33.33.9 > 10.33.33.19  SACK DATA
+
+== i0 ue2_2.a2cycle02.log reg: 6 ms, 3 SCTP packets
+   +    1.5 ms (gap    1.5)  10.33.33.19 > 10.33.33.9   DATA
+   +    5.5 ms (gap    4.1)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    6.6 ms (gap    1.1)  10.33.33.19 > 10.33.33.9   SACK DATA
+
+== i0 ue2_2.a2cycle02.log pdu: 202 ms, 5 SCTP packets
+   +   -0.4 ms (gap   -0.4)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    0.1 ms (gap    0.6)  10.33.33.19 > 10.33.33.9   SACK DATA
+   +  202.1 ms (gap  201.9)   10.33.33.9 > 10.33.33.19  SACK
+   +  202.1 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   DATA DATA
+   +  202.4 ms (gap    0.3)   10.33.33.9 > 10.33.33.19  SACK DATA
+
+== i0 ue2_2.a2cycle03.log reg: 5 ms, 3 SCTP packets
+   +    1.9 ms (gap    1.9)  10.33.33.19 > 10.33.33.9   DATA
+   +    5.1 ms (gap    3.2)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    6.2 ms (gap    1.1)  10.33.33.19 > 10.33.33.9   SACK DATA
+
+== i0 ue2_2.a2cycle03.log pdu: 202 ms, 5 SCTP packets
+   +   -0.9 ms (gap   -0.9)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +   -0.6 ms (gap    0.3)  10.33.33.19 > 10.33.33.9   SACK DATA
+   +  202.0 ms (gap  202.6)   10.33.33.9 > 10.33.33.19  SACK
+   +  202.0 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   DATA DATA
+   +  202.3 ms (gap    0.3)   10.33.33.9 > 10.33.33.19  SACK DATA
+
+== i0 ue2_2.a2cycle04.log reg: 7 ms, 3 SCTP packets
+   +    1.1 ms (gap    1.1)  10.33.33.19 > 10.33.33.9   DATA
+   +    3.7 ms (gap    2.6)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    7.6 ms (gap    3.8)  10.33.33.19 > 10.33.33.9   SACK DATA
+
+== i0 ue2_2.a2cycle04.log pdu: 208 ms, 5 SCTP packets
+   +   -0.2 ms (gap   -0.2)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    0.0 ms (gap    0.2)  10.33.33.19 > 10.33.33.9   SACK DATA
+   +  207.1 ms (gap  207.1)   10.33.33.9 > 10.33.33.19  SACK
+   +  207.1 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   DATA DATA
+   +  207.4 ms (gap    0.3)   10.33.33.9 > 10.33.33.19  SACK DATA
+
+== storm ue2_2.a2cycle01.log reg: 171 ms, 12 SCTP packets
+   +  164.2 ms (gap  164.2)   10.33.33.9 > 10.33.33.19  SACK
+   +  164.2 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   DATA DATA
+   +  164.5 ms (gap    0.3)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +  170.9 ms (gap    6.4)   10.33.33.9 > 10.33.33.19  DATA
+   +  170.9 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK
+   +  171.1 ms (gap    0.2)   10.33.33.9 > 10.33.33.19  DATA
+   +  171.3 ms (gap    0.2)   10.33.33.9 > 10.33.33.19  DATA
+   +  171.3 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK
+   +  171.5 ms (gap    0.2)   10.33.33.9 > 10.33.33.19  DATA
+   +  171.7 ms (gap    0.2)   10.33.33.9 > 10.33.33.19  DATA
+   +  171.7 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK
+   +  172.3 ms (gap    0.6)  10.33.33.19 > 10.33.33.9   DATA
+
+== storm ue2_2.a2cycle01.log pdu: 6 ms, 15 SCTP packets
+   +   -1.4 ms (gap   -1.4)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +   -1.3 ms (gap    0.1)  10.33.33.19 > 10.33.33.9   SACK DATA
+   +   -0.9 ms (gap    0.4)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +   -0.6 ms (gap    0.4)   10.33.33.9 > 10.33.33.19  DATA
+   +   -0.5 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK
+   +   -0.3 ms (gap    0.3)   10.33.33.9 > 10.33.33.19  DATA
+   +    0.1 ms (gap    0.4)  10.33.33.19 > 10.33.33.9   SACK DATA
+   +    0.2 ms (gap    0.2)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    0.2 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK DATA DATA
+   +    4.6 ms (gap    4.4)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    4.7 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK DATA DATA
+   +    4.9 ms (gap    0.2)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    5.2 ms (gap    0.4)   10.33.33.9 > 10.33.33.19  DATA
+   +    5.3 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK
+   +    5.3 ms (gap    0.1)   10.33.33.9 > 10.33.33.19  DATA
+
+== storm ue2_2.a2cycle02.log reg: 10 ms, 9 SCTP packets
+   +    3.8 ms (gap    3.8)   10.33.33.9 > 10.33.33.19  DATA
+   +    3.9 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK
+   +    4.3 ms (gap    0.4)  10.33.33.19 > 10.33.33.9   DATA
+   +    6.0 ms (gap    1.7)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    6.0 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK DATA
+   +    9.7 ms (gap    3.7)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    9.8 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK DATA DATA
+   +    9.9 ms (gap    0.1)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +   11.6 ms (gap    1.7)  10.33.33.19 > 10.33.33.9   SACK DATA
+
+== storm ue2_2.a2cycle02.log pdu: 4 ms, 7 SCTP packets
+   +    0.3 ms (gap    0.3)   10.33.33.9 > 10.33.33.19  DATA
+   +    0.3 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK
+   +    0.4 ms (gap    0.1)  10.33.33.19 > 10.33.33.9   DATA
+   +    2.1 ms (gap    1.6)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    2.1 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK DATA DATA
+   +    3.1 ms (gap    1.0)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    3.1 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK DATA DATA
+
+== storm ue2_2.a2cycle03.log reg: 67 ms, 13 SCTP packets
+   +   60.0 ms (gap   60.0)   10.33.33.9 > 10.33.33.19  SACK
+   +   60.1 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   DATA DATA
+   +   60.3 ms (gap    0.3)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +   64.4 ms (gap    4.1)   10.33.33.9 > 10.33.33.19  DATA
+   +   64.4 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK
+   +   65.6 ms (gap    1.2)   10.33.33.9 > 10.33.33.19  DATA
+   +   65.8 ms (gap    0.2)   10.33.33.9 > 10.33.33.19  DATA
+   +   65.9 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK
+   +   66.1 ms (gap    0.3)  10.33.33.19 > 10.33.33.9   DATA
+   +   66.5 ms (gap    0.4)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +   66.6 ms (gap    0.1)   10.33.33.9 > 10.33.33.19  DATA
+   +   66.7 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK
+   +   66.8 ms (gap    0.1)  10.33.33.19 > 10.33.33.9   DATA
+
+== storm ue2_2.a2cycle03.log pdu: 2 ms, 18 SCTP packets
+   +   -1.6 ms (gap   -1.6)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +   -1.5 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK DATA DATA
+   +   -0.6 ms (gap    0.9)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +   -0.6 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK DATA
+   +   -0.4 ms (gap    0.2)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +   -0.3 ms (gap    0.1)  10.33.33.19 > 10.33.33.9   SACK DATA
+   +   -0.3 ms (gap    0.0)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +   -0.3 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK DATA
+   +   -0.2 ms (gap    0.1)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    0.4 ms (gap    0.6)  10.33.33.19 > 10.33.33.9   SACK DATA
+   +    0.6 ms (gap    0.3)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    0.9 ms (gap    0.3)  10.33.33.19 > 10.33.33.9   SACK DATA
+   +    1.2 ms (gap    0.2)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    1.2 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK DATA
+   +    2.6 ms (gap    1.5)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    2.7 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK DATA
+   +    2.9 ms (gap    0.2)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    2.9 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK DATA
+
+== storm ue2_2.a2cycle04.log reg: 57 ms, 17 SCTP packets
+   +   43.0 ms (gap   43.0)   10.33.33.9 > 10.33.33.19  SACK
+   +   43.0 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   DATA DATA DATA
+   +   43.3 ms (gap    0.3)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +   43.5 ms (gap    0.2)   10.33.33.9 > 10.33.33.19  DATA
+   +   43.5 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK
+   +   43.7 ms (gap    0.2)   10.33.33.9 > 10.33.33.19  DATA
+   +   55.1 ms (gap   11.4)   10.33.33.9 > 10.33.33.19  DATA
+   +   55.1 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK
+   +   55.4 ms (gap    0.3)   10.33.33.9 > 10.33.33.19  DATA
+   +   55.4 ms (gap    0.0)   10.33.33.9 > 10.33.33.19  DATA
+   +   55.4 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK
+   +   56.4 ms (gap    1.0)   10.33.33.9 > 10.33.33.19  DATA
+   +   56.6 ms (gap    0.2)  10.33.33.19 > 10.33.33.9   SACK DATA
+   +   56.7 ms (gap    0.1)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +   56.8 ms (gap    0.1)   10.33.33.9 > 10.33.33.19  DATA
+   +   56.8 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK
+   +   57.3 ms (gap    0.6)  10.33.33.19 > 10.33.33.9   DATA
+
+== storm ue2_2.a2cycle04.log pdu: 7 ms, 15 SCTP packets
+   +   -1.7 ms (gap   -1.7)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +   -1.4 ms (gap    0.3)  10.33.33.19 > 10.33.33.9   SACK DATA
+   +    5.6 ms (gap    7.0)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    5.7 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK DATA
+   +    6.2 ms (gap    0.5)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    6.3 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK DATA DATA
+   +    6.4 ms (gap    0.2)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    7.2 ms (gap    0.8)  10.33.33.19 > 10.33.33.9   SACK DATA
+   +    7.4 ms (gap    0.2)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    7.6 ms (gap    0.2)   10.33.33.9 > 10.33.33.19  DATA
+   +    7.6 ms (gap    0.0)  10.33.33.19 > 10.33.33.9   SACK
+   +    7.9 ms (gap    0.2)  10.33.33.19 > 10.33.33.9   DATA
+   +    8.1 ms (gap    0.2)   10.33.33.9 > 10.33.33.19  SACK DATA
+   +    8.5 ms (gap    0.4)  10.33.33.19 > 10.33.33.9   SACK DATA
+   +    8.7 ms (gap    0.3)   10.33.33.9 > 10.33.33.19  SACK DATA

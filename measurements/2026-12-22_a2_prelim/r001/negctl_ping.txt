@@ -1,0 +1,4 @@
+/home/fair5g/dev/fair5g-dev/runs/a2prelim/r001/ping_i0.txt:370 packets transmitted, 370 received, 0% packet loss, time 74434ms
+/home/fair5g/dev/fair5g-dev/runs/a2prelim/r001/ping_i0.txt:rtt min/avg/max/mdev = 0.468/1.096/3.671/0.297 ms
+/home/fair5g/dev/fair5g-dev/runs/a2prelim/r001/ping_storm.txt:370 packets transmitted, 369 received, 0.27027% packet loss, time 74702ms
+/home/fair5g/dev/fair5g-dev/runs/a2prelim/r001/ping_storm.txt:rtt min/avg/max/mdev = 0.502/1.540/8.584/1.355 ms

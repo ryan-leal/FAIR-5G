@@ -1,0 +1,9 @@
+date=2026-12-22T18:41:20-03:00
+order=storm,i0 count=200 batch_s=10 offered_reg_s=20.00
+cycles=8 interval_s=8 settle_s=60
+boot_id=6cb487c2-9f48-41aa-8834-94e1ddd987d3 uptime_s=4423.91 kernel=6.8.0-149-generic
+clocksource=tsc
+a2_commit=7eddd2c a2_dirty=0
+repo=/home/fair5g/dev/fair5g-dev repo_commit=691f77b
+ue2_1_tun=10.46.0.3
+idle_ping_median_ms=0.9875

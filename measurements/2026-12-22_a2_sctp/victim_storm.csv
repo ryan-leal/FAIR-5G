@@ -1,0 +1,5 @@
+cycle,started_at,status,t_reg_ms,t_pdu_ms,t_total_ms,tun_ip,auth_resyncs,nas_timers_expired,rlf,dereg_rc,wall_s,log
+1,2026-12-22T19:14:02-0300,ok,199.0,20.0,2740.0,10.46.0.8,0,[],False,0,2.816,/tmp/ue2_2.a2cycle01.log
+2,2026-12-22T19:14:08-0300,ok,39.0,21.0,88.0,10.46.0.9,0,[],False,0,0.435,/tmp/ue2_2.a2cycle02.log
+3,2026-12-22T19:14:14-0300,ok,103.0,11.0,137.0,10.46.0.10,0,[],False,0,0.38,/tmp/ue2_2.a2cycle03.log
+4,2026-12-22T19:14:20-0300,ok,94.0,21.0,135.0,10.46.0.11,0,[],False,0,0.425,/tmp/ue2_2.a2cycle04.log
