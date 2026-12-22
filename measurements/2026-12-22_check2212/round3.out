@@ -1,0 +1,18 @@
+2026-12-22T21:02:25.588+00:00 [check2212/r003] round dir: /home/fair5g/dev/fair5g-dev/runs/check2212/r003
+2026-12-22T21:02:25.625+00:00 [check2212/r003] ── phase down_pre
+2026-12-22T21:02:27.315+00:00 [check2212/r003] ── phase up
+2026-12-22T21:02:27.316+00:00 [check2212/r003] starting scripts/up_v0.sh (detached)
+2026-12-22T21:03:05.357+00:00 [check2212/r003] topology up (pid 28853)
+2026-12-22T21:03:05.359+00:00 [check2212/r003] ── phase verify
+2026-12-22T21:03:06.042+00:00 [check2212/r003] ── phase settle
+2026-12-22T21:04:07.559+00:00 [check2212/r003] ── phase idle
+2026-12-22T21:06:17.263+00:00 [check2212/r003] ── phase per_slice_s1_up
+2026-12-22T21:06:55.837+00:00 [check2212/r003] ── phase per_slice_s1_down
+2026-12-22T21:07:34.407+00:00 [check2212/r003] ── phase per_slice_s2_up
+2026-12-22T21:08:12.991+00:00 [check2212/r003] ── phase per_slice_s2_down
+2026-12-22T21:08:51.906+00:00 [check2212/r003] ── phase concurrent_up
+2026-12-22T21:09:30.807+00:00 [check2212/r003] ── phase concurrent_down
+2026-12-22T21:10:03.513+00:00 [check2212/r003] ── phase collect
+2026-12-22T21:10:03.908+00:00 [check2212/r003] ── phase down
+2026-12-22T21:10:03.908+00:00 [check2212/r003] down
+2026-12-22T21:10:18.635+00:00 [check2212/r003] round finished: VALID; exit 0
