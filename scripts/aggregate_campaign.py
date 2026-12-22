@@ -38,7 +38,7 @@ error, running, unreadable and non-conformant rounds are listed apart and are
 not in the rate. Invalid rounds are never averaged in (their numbers measure
 the failure, not the system), but they are counted. Each invalid round gets a
 main cause, with precedence host_degraded > idle_ping_no_replies >
-radio_link_failure > the first other reason recorded (an iperf_error after a
+idle_ping_loss > radio_link_failure > the first other reason recorded (an iperf_error after a
 radio link failure is a consequence, not a cause). This ignores time: an
 independent iperf_error recorded before a later radio link failure is still
 attributed to the radio link failure; the reasons column keeps all of them.
@@ -46,14 +46,24 @@ attributed to the radio link failure; the reasons column keeps all of them.
 Configuration: every round gets a fingerprint (config_id) of slices,
 ues_per_slice, AMBR down/up per slice, ovs_meters, the protocol parameters and
 any other key of manifest.config (so a parameter added to the runner later
-splits configurations by default); only protocol_conformant and the per-UE
-details of slice_specs are left out.
+splits configurations by default); only protocol_conformant, the derived
+protocol_deviations (schema 3) and the per-UE details of slice_specs are
+left out.
 If the eligible rounds have more than one fingerprint the script stops with an
 error listing them (averaging 96 and 48 Mbps from two topologies gives a
 meaningless "84 +- 38"); --split-by-config adds the fingerprint to the key
 instead. Mixed schema versions, commits, host profiles or boot ids among the
 counted rounds, mixed guest kernels, counted rounds without host state
 (schema < 2: no boot id, no host check), or a dirty tree, give [WARN] lines;
+but eligible rounds without host state that come from different guest kernels
+are refused (baseline1, a degraded boot, and baseline2, a fresh one, average
+to a meaningless 79 +- 9 Mbps and carry no boot id); --allow-mixed-hosts turns
+that refusal back into a [WARN] that records the override. One kernel does not
+prove one boot (#44 was reproduced on -149): for rounds without the host check
+the worst idle-ping median and loss are taken from their idle ping tests
+(idle_ping_source=tests) and a counted round above IDLE_PING_LIMIT_MS gets a
+[WARN]. With --split-by-config the refusal and the [WARN] lines are judged
+per configuration;
 with more than one boot id
 or host profile summary.csv gets boot_ids / host_profiles columns.
 
@@ -83,12 +93,18 @@ PROTOCOL_KEYS = ("settle_s", "idle_s", "iperf_duration_s", "iperf_omit_s", "iper
 
 # Main cause of an invalid round: the first of these present, else the first
 # reason recorded.
-MAIN_CAUSE_PRECEDENCE = ("host_degraded", "idle_ping_no_replies", "radio_link_failure")
+MAIN_CAUSE_PRECEDENCE = ("host_degraded", "idle_ping_no_replies", "idle_ping_loss",
+                         "radio_link_failure")
 
 # config keys that do not change what a round measures: the conformance flag
-# is derived from the others; slice_specs enters through ambr_mbps (its UE
-# names, IMSIs and addresses follow from ues_per_slice).
-FINGERPRINT_EXCLUDED = ("protocol_conformant", "slice_specs")
+# and the list of protocol deviations (schema 3) are derived from the other
+# keys and from host.host_profile; slice_specs enters through ambr_mbps (its
+# UE names, IMSIs and addresses follow from ues_per_slice).
+FINGERPRINT_EXCLUDED = ("protocol_conformant", "protocol_deviations", "slice_specs")
+
+# Default of campaign.py's --max-idle-ping-ms since schema 3 (calibration of
+# 2026-12-09); used here only to flag rounds that predate the host check.
+IDLE_PING_LIMIT_MS = 3.0
 
 CLASS_ORDER = ("eligible", "nonconformant", "interrupted", "runner_error", "running",
                "unreadable")
@@ -96,6 +112,10 @@ CLASS_ORDER = ("eligible", "nonconformant", "interrupted", "runner_error", "runn
 
 class MixedConfigError(Exception):
     """The eligible rounds do not share one configuration."""
+
+
+class MixedHostError(Exception):
+    """Eligible rounds without host state (schema < 2) come from different kernels."""
 
 
 # ── statistics ───────────────────────────────────────────────────────────────
@@ -381,10 +401,31 @@ def config_label(fp: dict) -> str:
             f"ovs_meters={fp['ovs_meters']} {rest}")
 
 
+def idle_ping_worst(m: dict) -> tuple:
+    """(worst median ms, worst loss %, source) of the idle ping of a round.
+
+    From checks.host_degraded (schema >= 2) when it has a median, else from the
+    idle ping tests (schema 1 records them too, without judging them).
+    """
+    hd = (m.get("checks") or {}).get("host_degraded") or {}
+    if hd.get("worst_median_ms") is not None:
+        return hd.get("worst_median_ms"), hd.get("worst_loss_pct"), "host_check"
+    meds, losses = [], []
+    for t in m.get("tests") or []:
+        if isinstance(t, dict) and t.get("phase") == "idle" and t.get("kind") == "ping":
+            med = (t.get("rtt_ms") or {}).get("median")
+            if _is_number(med):
+                meds.append(med)
+            if _is_number(t.get("loss_pct")):
+                losses.append(t.get("loss_pct"))
+    if not meds and not losses:
+        return None, None, None
+    return (max(meds) if meds else None), (max(losses) if losses else None), "tests"
+
+
 def round_row(m: dict, cls: str, cfg: str, label: str) -> dict:
     host = m.get("host") or {}
-    checks = m.get("checks") or {}
-    hd = checks.get("host_degraded") or {}
+    worst_med, worst_loss, idle_src = idle_ping_worst(m)
     phases = m.get("phases") or []
     reasons = reasons_of(m)
     git = m.get("git") or {}
@@ -410,7 +451,9 @@ def round_row(m: dict, cls: str, cfg: str, label: str) -> dict:
         ("host_profile", host.get("host_profile")),
         ("spectre_v2", host.get("spectre_v2")),
         ("clocksource", host.get("clocksource")),
-        ("idle_ping_worst_median_ms", hd.get("worst_median_ms")),
+        ("idle_ping_worst_median_ms", worst_med),
+        ("idle_ping_worst_loss_pct", worst_loss),
+        ("idle_ping_source", idle_src),
         ("ovs_meters", (m.get("config") or {}).get("ovs_meters")),
         ("ues_per_slice", ",".join(map(str, (m.get("config") or {}).get("ues_per_slice") or []))),
     ])
@@ -581,6 +624,14 @@ def mixing_warnings(counted: list) -> list:
         warns.append(f"[WARN] {len(no_state)} counted rounds have no host state (schema < 2: "
                      "no boot id, no host_degraded check), so one boot and a healthy VM "
                      f"cannot be verified: {', '.join(no_state)}")
+    high = [f"{m.get('round')} ({med} ms)" for m in counted
+            for med, _loss, src in [idle_ping_worst(m)]
+            if src == "tests" and _is_number(med) and med > IDLE_PING_LIMIT_MS]
+    if high:
+        warnings_line = (f"[WARN] {len(high)} counted rounds without the host check have an idle "
+                         f"ping median above {IDLE_PING_LIMIT_MS} ms (the #45 limit; a degraded "
+                         f"VM, #44?): {', '.join(high)}")
+        warns.append(warnings_line)
     dirty = [m.get("round") for m in counted if (m.get("git") or {}).get("dirty")]
     if dirty:
         warns.append(f"[WARN] counted rounds ran on a dirty tree (dirty=True): {', '.join(dirty)}")
@@ -641,12 +692,13 @@ def render_text(name: str, rounds: list, rrows: list, summary: list, phase_summa
 
     L.append("== ROUND AUDIT")
     L.append(f"{'round':6} {'class':13} {'valid':6} {'config':8} {'commit':8} {'boot':8} "
-             f"{'idle ms':>7} {'min':>5}  main cause / reasons")
+             f"{'idle ms':>7} {'loss%':>5} {'min':>5}  main cause / reasons")
     for r in rrows:
         cause = f"{r['main_cause']} / {r['reasons']}" if r["main_cause"] else (r["reasons"] or "-")
         L.append(f"{r['round']:6} {r['class']:13} {str(r['valid']):6} {str(r['config_id'] or '-'):8} "
                  f"{r['commit'][:8]:8} {str(r['boot_id'] or '-')[:8]:8} "
-                 f"{_fmt(r['idle_ping_worst_median_ms']):>7} {r['duration_min']:5.1f}  {cause}")
+                 f"{_fmt(r['idle_ping_worst_median_ms']):>7} "
+                 f"{_fmt(r['idle_ping_worst_loss_pct'], 1):>5} {r['duration_min']:5.1f}  {cause}")
     for label, key in (("commits", "commit"), ("boot ids", "boot_id"),
                        ("host profiles", "host_profile")):
         L.append(f"distinct {label}: {sorted({str(r[key]) for r in rrows})}")
@@ -662,7 +714,7 @@ def render_text(name: str, rounds: list, rrows: list, summary: list, phase_summa
             L.append(f"{r['round']}: main cause {r['main_cause'] or '(no reason recorded)'}; "
                      f"reasons {r['reasons'] or '-'}")
             causes[r["main_cause"] or "(none)"] += 1
-            for c in {reason_category(x) for x in r["reasons"].split(";") if x}:
+            for c in dict.fromkeys(reason_category(x) for x in r["reasons"].split(";") if x):
                 cats[c] += 1
         L.append("rounds per main cause: " + ", ".join(f"{c} {n}" for c, n in causes.most_common()))
         L.append("rounds per reason: " + ", ".join(f"{c} {n}" for c, n in cats.most_common()))
@@ -718,8 +770,25 @@ SUMMARY_FIELDS = ["config_id", "phase", "direction", "slice", "ue", "kind", "met
                   "n_missing", "mean", "sd", "ci95", "cv_pct", "median", "p95", "min", "max"]
 
 
+def mixed_host_problem(eligible: list):
+    """Why eligible rounds cannot be pooled for lack of host state, or None.
+
+    Rounds without a boot id (schema < 2) carry no host_degraded check, so the
+    guest kernel is the only trace of which boot they come from; two kernels
+    mean two boots, and one of them may be the degraded VM of #44.
+    """
+    no_state = [m.get("round") for m in eligible if not (m.get("host") or {}).get("boot_id")]
+    kernels = Counter(str((m.get("host") or {}).get("kernel")) for m in eligible)
+    if no_state and len(kernels) > 1:
+        return (f"{len(no_state)} eligible rounds have no host state (no boot id, so no "
+                f"host_degraded check: schema < 2) and the eligible rounds come from {len(kernels)} "
+                "guest kernels: " + ", ".join(f"{k} ({n} rounds)" for k, n in sorted(kernels.items()))
+                + ". They may mix a degraded VM with a healthy one (#44).")
+    return None
+
+
 def aggregate(campaign_dir: Path, out_dir: Path, include_nonconformant: bool = False,
-              split_by_config: bool = False) -> str:
+              split_by_config: bool = False, allow_mixed_hosts: bool = False) -> str:
     rounds = load_rounds(campaign_dir)
     if not rounds:
         raise SystemExit(f"no rNNN/manifest.json under {campaign_dir}")
@@ -750,9 +819,35 @@ def aggregate(campaign_dir: Path, out_dir: Path, include_nonconformant: bool = F
             + "\n".join(lines)
             + "\nUse --split-by-config to aggregate each configuration apart.")
 
+    # Pooling happens per configuration with --split-by-config, else across all.
+    def groups(ms):
+        if not split_by_config:
+            return [(None, ms)]
+        by = OrderedDict()
+        for m in ms:
+            by.setdefault(cfgs[m["round"]], []).append(m)
+        return list(by.items())
+
+    def tag(cfg, line):
+        return line if cfg is None else line.replace("[WARN] ", f"[WARN] config {cfg}: ", 1)
+
+    eligible_rounds = [m for m in rounds if classes[m["round"]] == "eligible"]
+    overrides = []
+    for cfg, ms in groups(eligible_rounds):
+        problem = mixed_host_problem(ms)
+        if not problem:
+            continue
+        where = "" if cfg is None else f" (configuration {cfg})"
+        if not allow_mixed_hosts:
+            raise MixedHostError(f"{campaign_dir}{where}: {problem}\nUse --allow-mixed-hosts to "
+                                 "pool them anyway (the summary then carries a [WARN]).")
+        overrides.append(tag(cfg, f"[WARN] --allow-mixed-hosts overrode a refusal: {problem}"))
+
     counted_rounds = [m for m in rounds if round_counts(m, include_nonconformant)]
     counted_per_cfg = Counter(cfgs[m["round"]] for m in counted_rounds)
-    warnings = mixing_warnings(counted_rounds)
+    warnings = list(overrides)
+    for cfg, ms in groups(counted_rounds):
+        warnings += [tag(cfg, w) for w in mixing_warnings(ms)]
     extra = []
     for col, field in (("boot_ids", "boot_id"), ("host_profiles", "host_profile")):
         if len({str((m.get("host") or {}).get(field)) for m in counted_rounds}) > 1:
@@ -794,6 +889,9 @@ def main(argv=None) -> int:
     p.add_argument("--split-by-config", action="store_true",
                    help="aggregate each configuration (topology, AMBR, meters, protocol) apart "
                         "instead of refusing a campaign that mixes them")
+    p.add_argument("--allow-mixed-hosts", action="store_true",
+                   help="pool rounds without host state (schema < 2) that come from different "
+                        "guest kernels, with a [WARN], instead of refusing them")
     p.add_argument("--quiet", action="store_true", help="do not print the summary")
     args = p.parse_args(argv)
     if not args.campaign_dir.is_dir():
@@ -801,8 +899,8 @@ def main(argv=None) -> int:
     out = args.out_dir or args.campaign_dir
     try:
         text = aggregate(args.campaign_dir, out, args.include_nonconformant,
-                         args.split_by_config)
-    except MixedConfigError as e:
+                         args.split_by_config, args.allow_mixed_hosts)
+    except (MixedConfigError, MixedHostError) as e:
         print(f"[ERROR] {e}", file=sys.stderr)
         return 2
     except PermissionError as e:

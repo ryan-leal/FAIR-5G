@@ -371,9 +371,178 @@ class AggregateTest(unittest.TestCase):
         b = manifest("r002", schema=1, boot_id=None, host_profile=None, dl=60e6)
         a["host"]["kernel"], b["host"]["kernel"] = "6.8.0-149-generic", "6.8.0-138-generic"
         self.write(a, b)
-        text = agg.aggregate(self.camp, self.camp)
+        # Refused by default since 2026-12-22 (question 17), a [WARN] on request.
+        text = agg.aggregate(self.camp, self.camp, allow_mixed_hosts=True)
         self.assertIn("[WARN] counted rounds mix 2 values of kernel", text)
         self.assertIn("[WARN] 2 counted rounds have no host state", text)
+
+    # ── pending items from the review of #45 (2026-12-22)
+
+    def _two_kernel_schema1(self, **kw):
+        a = manifest("r001", schema=1, boot_id=None, host_profile=None, **kw)
+        b = manifest("r002", schema=1, boot_id=None, host_profile=None, dl=60e6)
+        a["host"]["kernel"], b["host"]["kernel"] = "6.8.0-149-generic", "6.8.0-138-generic"
+        return a, b
+
+    def test_schema1_rounds_from_two_kernels_are_refused(self):
+        self.write(*self._two_kernel_schema1())
+        with self.assertRaises(agg.MixedHostError) as cm:
+            agg.aggregate(self.camp, self.camp)
+        self.assertIn("2 guest kernels", str(cm.exception))
+        self.assertFalse((self.camp / "summary.csv").exists())
+
+    def test_main_exits_2_on_mixed_hosts(self):
+        self.write(*self._two_kernel_schema1())
+        err = io.StringIO()
+        with redirect_stderr(err):
+            rc = agg.main([str(self.camp), "--quiet"])
+        self.assertEqual(rc, 2)
+        self.assertIn("--allow-mixed-hosts", err.getvalue())
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(agg.main([str(self.camp), "--quiet", "--allow-mixed-hosts"]), 0)
+
+    def test_one_round_without_host_state_and_two_kernels_is_refused(self):
+        # A schema-3 round whose boot id could not be read, next to another kernel
+        # (schema 1 and 3 never share a configuration: max_idle_ping_ms differs).
+        a = manifest("r001", schema=3, boot_id="b1")
+        b = manifest("r002", schema=3, boot_id=None)
+        a["host"]["kernel"], b["host"]["kernel"] = "6.8.0-149-generic", "6.8.0-138-generic"
+        self.write(a, b)
+        with self.assertRaises(agg.MixedHostError):
+            agg.aggregate(self.camp, self.camp)
+
+    def test_schema1_rounds_of_one_kernel_and_rounds_with_state_are_not_refused(self):
+        a, b = self._two_kernel_schema1()
+        b["host"]["kernel"] = a["host"]["kernel"]
+        self.write(a, b)
+        agg.aggregate(self.camp, self.camp)                     # one kernel: no error
+        c = manifest("r003", boot_id="b1")
+        d = manifest("r004", boot_id="b2")
+        c["host"]["kernel"], d["host"]["kernel"] = "6.8.0-149-generic", "6.8.0-138-generic"
+        other = self.dir / "other"
+        for m in (c, d):
+            (other / m["round"]).mkdir(parents=True)
+            (other / m["round"] / "manifest.json").write_text(json.dumps(m))
+        text = agg.aggregate(other, other)                      # host state: only a WARN
+        self.assertIn("[WARN] counted rounds mix 2 values of kernel", text)
+
+    def _write_dir(self, name, *ms):
+        d = self.dir / name
+        for m in ms:
+            (d / m["round"]).mkdir(parents=True)
+            (d / m["round"] / "manifest.json").write_text(json.dumps(m))
+        return d
+
+    def test_split_by_config_judges_the_refusal_per_configuration(self):
+        # baseline1 (schema 1, -138) + check45 (schema 2, -149): two configs, one kernel each.
+        a = manifest("r001", schema=1, boot_id=None, host_profile=None,
+                     config={"max_idle_ping_ms": None})
+        b = manifest("r002", schema=2)
+        a["host"]["kernel"], b["host"]["kernel"] = "6.8.0-138-generic", "6.8.0-149-generic"
+        d = self._write_dir("split", a, b)
+        text = agg.aggregate(d, d, split_by_config=True)
+        self.assertNotIn("kernel", "".join(l for l in text.splitlines() if l.startswith("[WARN]")))
+        # but a mix INSIDE one configuration is still refused with --split-by-config
+        c = manifest("r003", schema=1, boot_id=None, host_profile=None,
+                     config={"max_idle_ping_ms": None})
+        c["host"]["kernel"] = "6.8.0-149-generic"
+        d2 = self._write_dir("split2", a, b, c)
+        with self.assertRaises(agg.MixedHostError) as cm:
+            agg.aggregate(d2, d2, split_by_config=True)
+        self.assertIn("configuration", str(cm.exception))
+
+    def test_override_is_recorded(self):
+        self.write(*self._two_kernel_schema1())
+        text = agg.aggregate(self.camp, self.camp, allow_mixed_hosts=True)
+        self.assertIn("[WARN] --allow-mixed-hosts overrode a refusal", text)
+
+    def test_override_recorded_even_when_the_other_kernel_is_an_invalid_round(self):
+        a, b = self._two_kernel_schema1()
+        b["validity"] = {"valid": False, "reasons": ["radio_link_failure:ue1"]}
+        self.write(a, b)
+        text = agg.aggregate(self.camp, self.camp, allow_mixed_hosts=True)
+        self.assertIn("overrode a refusal", text)
+        self.assertNotIn("values of kernel", text)        # only one kernel is counted
+
+    def test_include_nonconformant_schema1_round_triggers_the_refusal(self):
+        a, b = self._two_kernel_schema1()
+        b["config"]["protocol_conformant"] = False
+        self.write(a, b)
+        agg.aggregate(self.camp, self.camp)                # b not eligible
+        with self.assertRaises(agg.MixedHostError):
+            agg.aggregate(self.camp, self.camp, include_nonconformant=True)
+
+    def test_schema1_idle_ping_comes_from_the_tests_and_warns_above_3ms(self):
+        a = manifest("r001", schema=1, boot_id=None, host_profile=None)
+        b = manifest("r002", schema=1, boot_id=None, host_profile=None)
+        for m in (a, b):
+            m["checks"] = {}
+            m["host"]["kernel"] = "6.8.0-149-generic"
+        a["tests"][0]["rtt_ms"]["median"] = 3.86
+        a["tests"][0]["loss_pct"] = 0.5
+        self.write(a, b)
+        text = agg.aggregate(self.camp, self.camp)
+        rows = self.rounds_csv(self.camp)
+        self.assertEqual((rows["r001"]["idle_ping_worst_median_ms"],
+                          rows["r001"]["idle_ping_worst_loss_pct"],
+                          rows["r001"]["idle_ping_source"]), ("3.86", "0.5", "tests"))
+        self.assertEqual(rows["r002"]["idle_ping_worst_median_ms"], "1.5")
+        self.assertIn("[WARN] 1 counted rounds without the host check have an idle ping median "
+                      "above 3.0 ms", text)
+        self.assertIn("r001 (3.86 ms)", text)
+
+    def test_host_check_median_is_preferred(self):
+        m = manifest("r001")
+        m["checks"]["host_degraded"]["worst_median_ms"] = 1.06
+        self.assertEqual(agg.idle_ping_worst(m)[::2], (1.06, "host_check"))
+
+    def test_reason_order_is_deterministic(self):
+        bad = ["iperf_error:slice1/down/ue1", "radio_link_failure:ue1"]
+        self.write(manifest("r001"), manifest("r002", valid=False, reasons=bad))
+        text = agg.aggregate(self.camp, self.camp)
+        self.assertIn("rounds per reason: iperf_error 1, radio_link_failure 1", text)
+
+    def test_ineligible_schema1_round_does_not_trigger_the_refusal(self):
+        a, b = self._two_kernel_schema1()
+        b["config"]["protocol_conformant"] = False
+        self.write(a, b)
+        agg.aggregate(self.camp, self.camp)
+
+    def test_idle_ping_loss_precedence(self):
+        cases = {
+            ("radio_link_failure:ue1", "idle_ping_loss:ue2"): "idle_ping_loss",
+            ("idle_ping_loss:ue2", "idle_ping_no_replies:ue1"): "idle_ping_no_replies",
+            ("idle_ping_loss:ue2", "host_degraded"): "host_degraded",
+            ("iperf_error:a", "idle_ping_loss:ue1"): "idle_ping_loss",
+        }
+        for reasons, expected in cases.items():
+            with self.subTest(reasons=reasons):
+                self.assertEqual(agg.main_cause(list(reasons)), expected)
+
+    def test_protocol_deviations_do_not_split(self):
+        # Derived from the other keys and host_profile: never a configuration of its own.
+        self.assertEqual(
+            agg.config_id(agg.config_fingerprint(manifest("r001", config={"protocol_deviations": []}))),
+            agg.config_id(agg.config_fingerprint(manifest("r002", config={"protocol_deviations": ["x"]}))))
+
+    def test_existing_config_ids_unchanged(self):
+        # The schema-3 key max_idle_ping_loss_pct must not change the ids of older rounds.
+        m = manifest("r001")
+        before = agg.config_id(agg.config_fingerprint(m))
+        m["config"]["protocol_deviations"] = []
+        self.assertEqual(agg.config_id(agg.config_fingerprint(m)), before)
+        m["config"]["max_idle_ping_loss_pct"] = 5.0
+        self.assertNotEqual(agg.config_id(agg.config_fingerprint(m)), before)
+
+    def test_worst_loss_column(self):
+        m = manifest("r001")
+        m["checks"]["host_degraded"]["worst_loss_pct"] = 1.5
+        self.write(m, manifest("r002"))
+        text = agg.aggregate(self.camp, self.camp)
+        rows = self.rounds_csv(self.camp)
+        self.assertEqual(rows["r001"]["idle_ping_worst_loss_pct"], "1.5")
+        self.assertEqual(rows["r002"]["idle_ping_worst_loss_pct"], "")
+        self.assertIn("loss%", text)
 
     def test_unknown_config_key_splits_configurations(self):
         # A parameter the runner adds later (e.g. RLS buffer size) must not
