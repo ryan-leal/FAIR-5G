@@ -33,7 +33,19 @@ timing = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(timing)
 
 FIELDS = ["cycle", "started_at", "status", "t_reg_ms", "t_pdu_ms", "t_total_ms", "tun_ip",
-          "auth_resyncs", "nas_timers_expired", "rlf", "wall_s", "log"]
+          "auth_resyncs", "nas_timers_expired", "rlf", "dereg_rc", "wall_s", "log"]
+
+# nr-cli finds a UE through /tmp/UERANSIM.proc-table/<hash> = "3 2 7 <pid> <port> 1 <node>".
+# A UE that exits after `deregister switch-off` leaves its entry behind, and
+# the mn.* containers do not reap children, so the dead nr-ue stays a zombie
+# and still passes nr-cli's liveness test. nr-cli then sends to the dead port
+# and waits forever (rc 124 under `timeout`; measured 2026-12-22: 5 of 6
+# cycles without this cleanup, 0 of 6 with it), so the victim was never
+# deregistered. Remove the entries whose pid is gone or a zombie.
+CLEAN_PROC_TABLE = (
+    'for f in /tmp/UERANSIM.proc-table/*; do [ -f "$f" ] || continue; '
+    'p=$(cut -d" " -f4 "$f"); st=$(awk \'/^State:/{print $2}\' /proc/$p/status 2>/dev/null); '
+    'if [ -z "$st" ] || [ "$st" = Z ]; then rm -f "$f"; fi; done; true')
 
 
 def dexec(container: str, cmd: str, timeout: float = 30) -> subprocess.CompletedProcess:
@@ -52,24 +64,31 @@ def ue_imsi(container: str, ue: str) -> str:
     return m.group(1)
 
 
-def stop_ue(container: str, imsi: str) -> None:
-    # nr-cli can wait forever for an answer (seen 2026-12-02 on the third
-    # cycle: a switch-off UE never replies); 3 s is plenty for a live UE.
-    dexec(container, f"echo \"== $(date +%T.%N)\" >> /tmp/a2_nrcli.log; "
-                     f"timeout 3 /UERANSIM/nr-cli {imsi} -e 'deregister switch-off' "
-                     ">> /tmp/a2_nrcli.log 2>&1; echo \"rc=$?\" >> /tmp/a2_nrcli.log", timeout=10)
+def stop_ue(container: str, imsi: str):
+    """Deregister (switch-off) and stop nr-ue; returns nr-cli's exit code."""
+    dexec(container, CLEAN_PROC_TABLE)
+    # 3 s is plenty for a live UE (~70 ms); the timeout guards against a hang.
+    r = dexec(container, f"echo \"== $(date +%T.%N)\" >> /tmp/a2_nrcli.log; "
+                         f"timeout 3 /UERANSIM/nr-cli {imsi} -e 'deregister switch-off' "
+                         ">> /tmp/a2_nrcli.log 2>&1; rc=$?; echo \"rc=$rc\" >> /tmp/a2_nrcli.log; "
+                         "echo $rc", timeout=10)
+    try:
+        rc = int(r.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        rc = None
     time.sleep(1.0)
     dexec(container, "pkill -f '[/]UERANSIM/nr-ue'; true")
     for _ in range(20):
         if dexec(container, "pgrep -f '[/]UERANSIM/nr-ue' >/dev/null").returncode != 0:
-            return
+            return rc
         time.sleep(0.25)
     dexec(container, "pkill -9 -f '[/]UERANSIM/nr-ue'; true")
+    return rc
 
 
 def run_cycle(container: str, ue: str, imsi: str, n: int, timeout: float) -> dict:
     log = f"/tmp/{ue}.a2cycle{n:02d}.log"
-    stop_ue(container, imsi)
+    dereg_rc = stop_ue(container, imsi)
     started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     t0 = time.monotonic()
     dexec(container, f"rm -f {log}; nohup /UERANSIM/nr-ue -c /UERANSIM/config/{ue}.yaml "
@@ -83,6 +102,7 @@ def run_cycle(container: str, ue: str, imsi: str, n: int, timeout: float) -> dic
     wall = time.monotonic() - t0
     r = timing.parse_log(text)
     return {"cycle": n, "started_at": started, "wall_s": round(wall, 3), "log": log,
+            "dereg_rc": dereg_rc,
             **{k: r[k] for k in FIELDS if k in r}}
 
 
