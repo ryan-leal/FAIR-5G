@@ -9,7 +9,9 @@
 
 seed/unseed   add / remove attacker subscribers in MongoDB (IMSI range
               001019000000001.., slice 1's S-NSSAI and profile). Upserts by
-              IMSI, so seeding twice is harmless; unseed removes only that range.
+              IMSI, so seeding twice is harmless; unseed removes only the reserved
+              range 0010190000xxxxx (a subscriber added there by hand is overwritten
+              by seed and deleted by unseed).
 start         runs container `a2-atk` (the UE image) with a loop:
               `nr-ue -n COUNT -t TEMPO` for BATCH seconds, kill -9, again.
               TEMPO = BATCH/COUNT, so the COUNT registrations are spread over
@@ -46,6 +48,8 @@ UE_IMAGE = "fair5g-ue:v3.2.7"
 IMSI_PREFIX = "00101"                 # MCC 001, MNC 01
 MSIN_BASE = 9000000000                # attacker MSINs: 9000000001, 9000000002, ...
 MAX_COUNT = 1000
+# exactly the attacker range 00101 9000000001 .. 9000001000 (MSIN 90000 + 5 digits)
+UNSEED_RE = f"^{IMSI_PREFIX}90000\\d{{5}}$"
 
 
 def attacker_imsi(k: int) -> str:
@@ -112,7 +116,7 @@ def cmd_seed(args) -> int:
 def cmd_unseed(args) -> int:
     print(mongo(f"""
 db = db.getSiblingDB("open5gs");
-const r = db.subscribers.deleteMany({{imsi: /^{IMSI_PREFIX}9/}});
+const r = db.subscribers.deleteMany({{imsi: /{UNSEED_RE}/}});
 print(`[a2] attackers deleted=${{r.deletedCount}} total=${{db.subscribers.countDocuments()}}`);
 """))
     return 0
@@ -174,26 +178,37 @@ integrityMaxRate:
 def cmd_start(args) -> int:
     if sh(["docker", "inspect", CONTAINER]).returncode == 0:
         raise SystemExit(f"{CONTAINER} already exists: run `stop` first")
+    gnb_ip = gnb_access_ip()          # before creating anything: it may raise
     tempo = max(1, int(1000.0 * args.batch_seconds / args.count))
     loop = (f"i=0; while true; do i=$((i+1)); "
             f"echo \"[a2] batch $i $(date -u +%FT%T.%3NZ)\" >> /tmp/atk_batches.log; "
             f"/UERANSIM/nr-ue -c /tmp/atk.yaml -n {args.count} -t {tempo} -l "
             f"> /tmp/atk_batch.log 2>&1 & p=$!; sleep {args.batch_seconds}; "
             f"kill -9 $p 2>/dev/null; wait $p 2>/dev/null; done")
+    # No default route: like the topology UEs (#34, network_mode none), the
+    # attackers must not reach the host's published ports or the internet
+    # through the access bridge's gateway. They only need the gNB, on-link.
+    # (NET_ADMIN is needed for that and only applies to this container's netns.)
     r = sh(["docker", "create", "--name", CONTAINER, "--network", ACCESS_NETWORK,
-            "--ip", ATTACKER_IP, "--cpus", str(args.cpus), "--entrypoint", "sh",
-            UE_IMAGE, "-c", f"while [ ! -f /tmp/atk.yaml ]; do sleep 0.2; done; {loop}"])
+            "--ip", ATTACKER_IP, "--cpus", str(args.cpus), "--cap-add", "NET_ADMIN",
+            "--entrypoint", "sh", UE_IMAGE, "-c",
+            "ip route del default 2>/dev/null; "
+            "if ip route | grep -q '^default'; then echo 'default route left' > /tmp/atk_route_error; exit 1; fi; "
+            f"while [ ! -f /tmp/atk.yaml ]; do sleep 0.2; done; {loop}"])
     if r.returncode:
         raise SystemExit(f"docker create failed: {r.stderr.strip()}")
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as fh:
-        fh.write(ue_config(gnb_access_ip()))
+        fh.write(ue_config(gnb_ip))
         cfg = fh.name
     try:
         sh(["docker", "start", CONTAINER])
-        r = sh(["docker", "cp", cfg, f"{CONTAINER}:/tmp/atk.yaml"])
+        # copy under another name and rename: the loop must never read a half-written file
+        r = sh(["docker", "cp", cfg, f"{CONTAINER}:/tmp/atk.yaml.part"])
+        if r.returncode == 0:
+            r = sh(["docker", "exec", CONTAINER, "mv", "/tmp/atk.yaml.part", "/tmp/atk.yaml"])
         if r.returncode:
             sh(["docker", "rm", "-f", CONTAINER])
-            raise SystemExit(f"docker cp failed: {r.stderr.strip()}")
+            raise SystemExit(f"could not install the attacker config: {r.stderr.strip()}")
     finally:
         Path(cfg).unlink(missing_ok=True)
     print(f"[a2] {CONTAINER} started: {args.count} UEs, one every {tempo} ms, batches of "

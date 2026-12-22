@@ -3,6 +3,7 @@
 import csv
 import importlib.util
 import json
+import math
 import shutil
 import tempfile
 import unittest
@@ -79,13 +80,53 @@ class SummarizeTest(unittest.TestCase):
         # invalid r003 (storm faster) is left out: storm > i0 in both valid rounds
         self.assertIn("t_reg median     i0     21.5 (n=2)  storm     42.5 (n=2)  A12(storm>i0) 1.00", text)
 
-    def test_failed_cycles_are_listed_not_timed(self):
+    def test_failed_cycles_count_as_inf_not_dropped(self):
+        # review 2026-12-22: dropping failures made heavy storms look milder
         self.make_round("r001", "valid", {"i0": [20, 21], "storm": [40, 999]},
                         fail={("storm", 2)})
         rows, text = sp.summarize(self.dir)
         st = [r for r in rows if r["block"] == "storm"][0]
         self.assertEqual((st["cycles"], st["cycles_ok"], st["cycles_failed"]), (2, 1, "2:timeout"))
-        self.assertEqual(st["t_reg_max_ms"], 40.0)
+        self.assertEqual(st["fail_rate"], 0.5)
+        self.assertTrue(math.isinf(st["t_reg_max_ms"]))
+        self.assertTrue(math.isinf(st["t_reg_p95_ms"]))
+        self.assertEqual(sp.a12(st["_t"]["t_reg"], [20, 21]), 1.0)
+
+    def test_percentile_with_inf(self):
+        self.assertEqual(sp.percentile([1, 2, math.inf], 0.5), 2)
+        self.assertTrue(math.isinf(sp.percentile([1, 2, math.inf], 0.95)))
+        self.assertEqual(sp.percentile([1, 2, 3, math.inf], 0.0), 1)
+
+    def test_reg_plus_pdu_and_total(self):
+        # the wait that moves from t_pdu to t_reg must show in reg+pdu
+        self.make_round("r001", "valid", {"i0": [20, 20], "storm": [220, 220]})
+        rows, text = sp.summarize(self.dir)
+        i0, st = rows
+        self.assertEqual((i0["t_reg_pdu_median_ms"], st["t_reg_pdu_median_ms"]), (230.0, 430.0))
+        self.assertIn("reg+pdu median", text)
+
+    def test_empty_dereg_rc_is_a_failure(self):
+        self.make_round("r001", "valid", {"i0": [20, 21], "storm": [40, 41]})
+        path = self.dir / "r001" / "victim_storm.csv"
+        rows = list(csv.DictReader(open(path)))
+        rows[0]["dereg_rc"], rows[1]["dereg_rc"] = "", "124"
+        with open(path, "w", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=FIELDS + ["dereg_rc"])
+            w.writeheader()
+            w.writerows(rows)
+        out, _ = sp.summarize(self.dir)
+        self.assertEqual([r["victim_dereg_failed"] for r in out], [0, 2])   # i0: no column (old CSVs)
+
+    def test_mixed_intensities_are_refused(self):
+        self.make_round("r001", "valid", {"i0": [20], "storm": [40]})
+        self.make_round("r002", "valid", {"i0": [20], "storm": [40]})
+        (self.dir / "r002" / "meta.txt").write_text(
+            "order=i0,storm count=50 batch_s=10 offered_reg_s=5.00\nboot_id=abcd1234\n")
+        with self.assertRaises(sp.MixedRoundsError):
+            sp.summarize(self.dir)
+        rows, text = sp.summarize(self.dir, allow_mixed=True)
+        self.assertIn("[WARN] valid rounds mix offered_reg_s", text)
+        self.assertEqual(sp.main([str(self.dir), "--out", str(self.dir / "o")]), 2)
 
     def test_missing_files_do_not_crash(self):
         d = self.dir / "r001"

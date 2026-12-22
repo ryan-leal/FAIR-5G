@@ -60,7 +60,9 @@ trap 'STATUS=interrupted; exit 130' INT TERM
   echo "cycles=$CYCLES interval_s=$INTERVAL settle_s=$SETTLE"
   echo "boot_id=$(cat /proc/sys/kernel/random/boot_id) uptime_s=$(cut -d' ' -f1 /proc/uptime) kernel=$(uname -r)"
   echo "clocksource=$(cat /sys/devices/system/clocksource/clocksource0/current_clocksource)"
-  echo "a2_commit=$(git -C "$HERE" rev-parse --short HEAD) a2_dirty=$(git -C "$HERE" status --porcelain -- scripts | wc -l)"
+  # pathspec "." = scripts/a2 (git -C runs from $HERE)
+  echo "a2_commit=$(git -C "$HERE" rev-parse --short HEAD) a2_dirty=$(git -C "$HERE" status --porcelain -- . | wc -l) a2_diff_sha1=$(git -C "$HERE" diff HEAD -- . | sha1sum | cut -c1-12)"
+  echo "attacker_cpus=1.0 attacker_tempo_ms=$(( 1000 * BATCH / COUNT ))"
   echo "repo=$REPO repo_commit=$(git -C "$REPO" rev-parse --short HEAD)"
 } | tee "$OUT/meta.txt"
 
@@ -91,12 +93,26 @@ if [ -z "$IDLE" ] || awk -v v="$IDLE" 'BEGIN{exit !(v>3.0)}'; then
   STATUS=invalid:host_degraded_or_no_replies; exit 3
 fi
 
+# served registration rate over the block (AMF counters) / offered >= 0.8?
+rate_ok() {
+  python3 - "$OUT" "$1" "$(awk -v n=$COUNT -v b=$BATCH 'BEGIN{print n/b}')" <<'PY'
+import json, sys
+out, block, offered = sys.argv[1], sys.argv[2], float(sys.argv[3])
+f = lambda k: sum(v for n, v in json.load(open(f"{out}/amf_{block}_{k}.json")).items()
+                  if n == "fivegs_amffunction_rm_reginitreq" or n.startswith("fivegs_amffunction_rm_reginitreq{"))
+t = lambda k: float(open(f"{out}/amf_{block}_{k}.t").read())
+rate = (f("after") - f("before")) / (t("after") - t("before"))
+print(f"served {rate:.2f} reg/s of {offered:.2f} offered")
+sys.exit(0 if rate >= 0.8 * offered else 1)
+PY
+}
+
 block() {
-  local name=$1 dur
+  local name=$1 dur rc
   say "== block $name"
   if [ "$name" = storm ]; then
-    $A2 seed --count "$COUNT"
-    $A2 start --count "$COUNT" --batch-seconds "$BATCH"
+    $A2 seed --count "$COUNT" || { STATUS=invalid:attack_seed_failed; exit 3; }
+    $A2 start --count "$COUNT" --batch-seconds "$BATCH" || { STATUS=invalid:attack_start_failed; exit 3; }
     sleep 20
   fi
   $A2 amf-counters > "$OUT/amf_${name}_before.json"; date +%s.%N > "$OUT/amf_${name}_before.t"
@@ -112,13 +128,23 @@ block() {
   python3 "$HERE/victim_cycles.py" --ue ue2_2 --cycles "$CYCLES" --interval "$INTERVAL" \
     --out "$OUT/victim_${name}.csv"
   $A2 amf-counters > "$OUT/amf_${name}_after.json"; date +%s.%N > "$OUT/amf_${name}_after.t"
-  wait "$NEG_PID"; NEG_PID=
-  wait "$PING_PID"; PING_PID=
+  wait "$NEG_PID"; rc=$?; NEG_PID=
+  [ $rc -eq 0 ] || { say "negative control iperf3 failed (rc=$rc)"; STATUS=invalid:negctl_failed:iperf3; exit 3; }
+  wait "$PING_PID"; rc=$?; PING_PID=
+  [ $rc -eq 0 ] || { say "negative control ping failed (rc=$rc)"; STATUS=invalid:negctl_failed:ping; exit 3; }
   wait "$STATS_PID"
   if [ "$name" = storm ]; then
+    [ "$(docker inspect -f '{{.State.Running}}' a2-atk 2>/dev/null)" = true ] \
+      || { STATUS=invalid:attacker_not_running; exit 3; }
     docker exec a2-atk sh -c 'cat /tmp/atk_batches.log; tail -40 /tmp/atk_batch.log' > "$OUT/atk_tail.txt" 2>&1
+    rate_ok storm | tee "$OUT/attack_rate.txt"
+    [ "${PIPESTATUS[0]}" -eq 0 ] || { STATUS=invalid:attack_rate_shortfall; exit 3; }
     $A2 stop
-    say "attackers stopped; AMF cool-down 30 s"; sleep 30
+    # The AMF keeps the attackers' contexts (ran_ue ~COUNT) until its own
+    # timers expire; an i0 block after this starts with them (ran_ue is in
+    # amf_i0_before.json). Removing the subscribers at least stops re-attach.
+    $A2 unseed
+    say "attackers stopped and unseeded; AMF cool-down 30 s"; sleep 30
   fi
 }
 
@@ -127,8 +153,10 @@ for b in ${ORDER//,/ }; do block "$b"; done
 say "radio check"
 RLF=""
 for c in ue1 ue2_1; do
-  n=$(docker exec mn.$c sh -c "grep -ciE 'radio link failure|signal lost' /tmp/$c.log" 2>/dev/null)
-  [ "${n:-0}" -gt 0 ] && RLF="$RLF $c"
+  # grep -c prints 0 and exits 1 on no match; a missing log or a failed exec prints nothing
+  n=$(docker exec mn.$c sh -c "test -f /tmp/$c.log && { grep -ciE 'radio link failure|signal lost' /tmp/$c.log; true; }" 2>/dev/null)
+  case "$n" in ''|*[!0-9]*) STATUS=invalid:radio_check_failed:$c; exit 3;; esac
+  [ "$n" -gt 0 ] && RLF="$RLF $c"
 done
 docker exec mn.ue2_2 cat /tmp/a2_nrcli.log > "$OUT/nrcli.log" 2>&1
 docker logs --tail 400 amf > "$OUT/amf_log_tail.txt" 2>&1

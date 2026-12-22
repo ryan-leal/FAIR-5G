@@ -20,6 +20,7 @@ library only.
 import argparse
 import csv
 import json
+import math
 import re
 import statistics
 import sys
@@ -41,14 +42,19 @@ def a12(x: list, y: list):
 
 
 def percentile(values: list, q: float):
-    """Linear interpolation (numpy's default)."""
+    """Linear interpolation (numpy's default); +inf values (failed cycles) allowed."""
     v = sorted(values)
     if not v:
         return None
     k = (len(v) - 1) * q
     lo = int(k)
     hi = min(lo + 1, len(v) - 1)
-    return v[lo] + (v[hi] - v[lo]) * (k - lo)
+    frac = k - lo
+    if frac == 0 or v[hi] == v[lo]:
+        return v[lo]
+    if math.isinf(v[hi]):
+        return math.inf
+    return v[lo] + (v[hi] - v[lo]) * frac
 
 
 def median(values: list):
@@ -121,6 +127,36 @@ def meta(rdir: Path) -> dict:
     return out
 
 
+# A cycle slower than this from the first log line to the TUN interface spent
+# time outside registration and session setup (seen: ~2.5 s of cell selection
+# under the storm, 2026-12-22).
+SLOW_CYCLE_MS = 1000.0
+
+
+def cycle_times(cycles: list) -> dict:
+    """Per-cycle times; a failed cycle counts as +inf (the worst outcome, not dropped)."""
+    out = {"t_reg": [], "t_reg_pdu": [], "t_total": [], "t_pdu": []}
+    for c in cycles:
+        if c.get("status") != "ok":
+            for k in ("t_reg", "t_reg_pdu", "t_total"):
+                out[k].append(math.inf)
+            continue
+        reg, pdu, tot = _num(c.get("t_reg_ms")), _num(c.get("t_pdu_ms")), _num(c.get("t_total_ms"))
+        out["t_reg"].append(math.inf if reg is None else reg)
+        out["t_reg_pdu"].append(math.inf if reg is None or pdu is None else reg + pdu)
+        out["t_total"].append(math.inf if tot is None else tot)
+        if pdu is not None:
+            out["t_pdu"].append(pdu)
+    return out
+
+
+def ran_ue(rdir: Path, block: str):
+    try:
+        return json.loads((rdir / f"amf_{block}_before.json").read_text()).get("ran_ue")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def round_rows(rdir: Path) -> list:
     status = (rdir / "status").read_text().strip() if (rdir / "status").exists() else "running"
     md = meta(rdir)
@@ -128,8 +164,7 @@ def round_rows(rdir: Path) -> list:
     for block in BLOCKS:
         cycles = read_cycles(rdir / f"victim_{block}.csv")
         ok = [c for c in cycles if c.get("status") == "ok"]
-        reg = [x for x in (_num(c.get("t_reg_ms")) for c in ok) if x is not None]
-        pdu = [x for x in (_num(c.get("t_pdu_ms")) for c in ok) if x is not None]
+        t = cycle_times(cycles)
         req, succ = amf_rate(rdir, block)
         pmed, ploss = ping_median(rdir / f"ping_{block}.txt")
         ips = {c.get("tun_ip") for c in ok if c.get("tun_ip")}
@@ -137,76 +172,118 @@ def round_rows(rdir: Path) -> list:
             "round": rdir.name, "status": status, "order": md.get("order"), "block": block,
             "offered_reg_s": md.get("offered_reg_s") if block == "storm" else "0",
             "cycles": len(cycles), "cycles_ok": len(ok),
+            "fail_rate": (len(cycles) - len(ok)) / len(cycles) if cycles else None,
             "cycles_failed": ";".join(f"{c.get('cycle')}:{c.get('status')}" for c in cycles
                                       if c.get("status") != "ok"),
-            "t_reg_median_ms": median(reg), "t_reg_p95_ms": percentile(reg, 0.95),
-            "t_reg_max_ms": max(reg) if reg else None,
-            "t_pdu_median_ms": median(pdu), "t_pdu_p95_ms": percentile(pdu, 0.95),
+            "t_reg_median_ms": median(t["t_reg"]), "t_reg_p95_ms": percentile(t["t_reg"], 0.95),
+            "t_reg_max_ms": max(t["t_reg"]) if t["t_reg"] else None,
+            "t_pdu_median_ms": median(t["t_pdu"]),
+            "t_reg_pdu_median_ms": median(t["t_reg_pdu"]),
+            "t_reg_pdu_p95_ms": percentile(t["t_reg_pdu"], 0.95),
+            "t_total_median_ms": median(t["t_total"]),
+            "t_total_p95_ms": percentile(t["t_total"], 0.95),
+            "t_total_max_ms": max(t["t_total"]) if t["t_total"] else None,
+            "slow_cycles": sum(1 for x in t["t_total"] if x > SLOW_CYCLE_MS),
             "amf_reginit_req_s": req, "amf_reginit_succ_s": succ,
+            "amf_ran_ue_at_start": ran_ue(rdir, block),
             "negctl_dl_mbps": negctl(rdir, block),
             "negctl_ping_median_ms": pmed, "negctl_ping_loss_pct": ploss,
             "victim_distinct_ips": len(ips),
             "victim_rlf_cycles": sum(1 for c in cycles if str(c.get("rlf")) == "True"),
-            "victim_dereg_failed": sum(1 for c in cycles if str(c.get("dereg_rc", "0")) not in ("0", "")),
+            # "" = nr-cli gave no exit code: a failure too (only "0" is a deregistration)
+            "victim_dereg_failed": sum(1 for c in cycles if str(c.get("dereg_rc", "0")) != "0"),
             "victim_nas_timer_cycles": sum(1 for c in cycles
                                            if str(c.get("nas_timers_expired") or "[]") != "[]"),
             "idle_ping_median_ms": md.get("idle_ping_median_ms"),
-            "boot_id": md.get("boot_id"),
-            "_reg": reg, "_pdu": pdu,
+            "boot_id": md.get("boot_id"), "a2_commit": md.get("a2_commit"),
+            "a2_dirty": md.get("a2_dirty"),
+            "_t": t,
         })
     return rows
 
 
 def _f(v, nd=1):
-    return "-" if v is None else f"{v:.{nd}f}"
+    if v is None:
+        return "-"
+    if isinstance(v, float) and math.isinf(v):
+        return "inf"
+    return f"{v:.{nd}f}"
 
 
-def summarize(camp: Path) -> tuple:
+class MixedRoundsError(Exception):
+    """Valid rounds that differ in intensity, protocol, code or boot."""
+
+
+MIX_KEYS = ("offered_reg_s", "count", "batch_s", "cycles", "interval_s", "settle_s",
+            "a2_commit", "boot_id")
+
+
+def summarize(camp: Path, allow_mixed: bool = False) -> tuple:
     rdirs = sorted((d for d in camp.iterdir() if d.is_dir() and ROUND_RE.match(d.name)),
                    key=lambda d: int(d.name[1:]))
     rows = [r for d in rdirs for r in round_rows(d)]
     valid = [r for r in rows if r["status"] == "valid"]
+    valid_dirs = [d for d in rdirs if any(r["round"] == d.name for r in valid)]
+    mixes = {k: sorted({str(meta(d).get(k)) for d in valid_dirs}) for k in MIX_KEYS}
+    mixes = {k: v for k, v in mixes.items() if len(v) > 1}
+    if mixes and not allow_mixed:
+        raise MixedRoundsError(f"{camp}: the valid rounds differ in " + "; ".join(
+            f"{k} {v}" for k, v in mixes.items()) + " (use --allow-mixed to pool them anyway)")
     L = [f"== A2 preliminary: {camp.name}: {len(rdirs)} rounds, "
          f"{len({r['round'] for r in valid})} valid"]
+    for k, v in mixes.items():
+        L.append(f"[WARN] valid rounds mix {k}: {v}")
+    dirty = sorted({r["round"] for r in valid if str(r.get("a2_dirty") or "0") != "0"})
+    if dirty:
+        L.append(f"[WARN] rounds ran on modified scripts/a2 (a2_dirty > 0): {dirty}")
     for d in rdirs:
         st = (d / "status").read_text().strip() if (d / "status").exists() else "running"
         L.append(f"   {d.name}: {st}  (order {meta(d).get('order')}, boot {str(meta(d).get('boot_id'))[:8]}, "
                  f"idle ping {meta(d).get('idle_ping_median_ms')} ms)")
     L.append("")
-    L.append(f"{'round':6} {'block':6} {'offer':>6} {'AMF req/s':>9} {'ok':>5} "
-             f"{'reg med':>7} {'reg p95':>7} {'reg max':>7} {'pdu med':>7} "
-             f"{'negctl':>7} {'ping':>5} {'ips':>3} {'rlf':>3} {'tmr':>3}  failed")
+    L.append("Times per cycle; a failed cycle counts as inf. reg = registration, "
+             "reg+pdu = registration + PDU session, total = first log line -> TUN up.")
+    L.append(f"{'round':6} {'block':6} {'offer':>6} {'AMF/s':>5} {'ranUE0':>6} {'ok':>5} "
+             f"{'reg med':>7} {'reg p95':>7} {'r+p med':>7} {'tot med':>7} {'tot max':>7} {'slow':>4} "
+             f"{'negctl':>6} {'ping':>5} {'rlf':>3} {'tmr':>3} {'dreg':>4}  failed")
     for r in rows:
         L.append(f"{r['round']:6} {r['block']:6} {r['offered_reg_s'] or '-':>6} "
-                 f"{_f(r['amf_reginit_req_s']):>9} {r['cycles_ok']:>2}/{r['cycles']:<2} "
-                 f"{_f(r['t_reg_median_ms']):>7} {_f(r['t_reg_p95_ms']):>7} {_f(r['t_reg_max_ms']):>7} "
-                 f"{_f(r['t_pdu_median_ms']):>7} {_f(r['negctl_dl_mbps'], 2):>7} "
-                 f"{_f(r['negctl_ping_median_ms'], 2):>5} {r['victim_distinct_ips']:>3} "
-                 f"{r['victim_rlf_cycles']:>3} {r['victim_nas_timer_cycles']:>3}  "
-                 f"{r['cycles_failed'] or '-'}")
+                 f"{_f(r['amf_reginit_req_s']):>5} {_f(r['amf_ran_ue_at_start'], 0):>6} "
+                 f"{r['cycles_ok']:>2}/{r['cycles']:<2} "
+                 f"{_f(r['t_reg_median_ms']):>7} {_f(r['t_reg_p95_ms']):>7} "
+                 f"{_f(r['t_reg_pdu_median_ms']):>7} {_f(r['t_total_median_ms'], 0):>7} "
+                 f"{_f(r['t_total_max_ms'], 0):>7} {r['slow_cycles']:>4} "
+                 f"{_f(r['negctl_dl_mbps'], 2):>6} {_f(r['negctl_ping_median_ms'], 2):>5} "
+                 f"{r['victim_rlf_cycles']:>3} {r['victim_nas_timer_cycles']:>3} "
+                 f"{r['victim_dereg_failed']:>4}  {r['cycles_failed'] or '-'}")
     L.append("")
     L.append("== ACROSS VALID ROUNDS (unit = round; n is small: indicative only)")
     per = {b: [r for r in valid if r["block"] == b] for b in BLOCKS}
     for metric, label in (("t_reg_median_ms", "t_reg median"), ("t_reg_p95_ms", "t_reg p95"),
-                          ("t_pdu_median_ms", "t_pdu median"), ("negctl_dl_mbps", "negctl DL Mbps"),
+                          ("t_reg_pdu_median_ms", "reg+pdu median"),
+                          ("t_total_median_ms", "t_total median"), ("t_total_p95_ms", "t_total p95"),
+                          ("t_pdu_median_ms", "t_pdu median"), ("fail_rate", "fail rate"),
+                          ("negctl_dl_mbps", "negctl DL Mbps"),
                           ("negctl_ping_median_ms", "negctl ping ms"),
                           ("amf_reginit_req_s", "AMF reg req/s")):
         xs = {b: [r[metric] for r in per[b] if r[metric] is not None] for b in BLOCKS}
         means = {b: (statistics.mean(v) if v else None) for b, v in xs.items()}
-        nd = 2 if "Mbps" in label or "ping" in label else 1
+        nd = 2 if "Mbps" in label or "ping" in label or "rate" in label else 1
         L.append(f"{label:16} i0 {_f(means['i0'], nd):>8} (n={len(xs['i0'])})  "
                  f"storm {_f(means['storm'], nd):>8} (n={len(xs['storm'])})  "
                  f"A12(storm>i0) {_f(a12(xs['storm'], xs['i0']), 2)}  "
-                 f"per-round values i0 {[round(v, 2) for v in xs['i0']]} storm {[round(v, 2) for v in xs['storm']]}")
-    pooled = {b: [x for r in per[b] for x in r["_reg"]] for b in BLOCKS}
-    pooled_pdu = {b: [x for r in per[b] for x in r["_pdu"]] for b in BLOCKS}
+                 f"per-round i0 {[_f(v, 2) for v in xs['i0']]} storm {[_f(v, 2) for v in xs['storm']]}")
     L.append("")
-    L.append("== POOLED CYCLES (not independent within a round)")
-    for name, pool in (("t_reg", pooled), ("t_pdu", pooled_pdu)):
-        L.append(f"{name}: i0 n={len(pool['i0'])} median {_f(median(pool['i0']))} "
+    L.append("== POOLED CYCLES (not independent within a round; failed = inf)")
+    for name in ("t_reg", "t_reg_pdu", "t_total", "t_pdu"):
+        pool = {b: [x for r in per[b] for x in r["_t"][name]] for b in BLOCKS}
+        L.append(f"{name:9}: i0 n={len(pool['i0'])} median {_f(median(pool['i0']))} "
                  f"p95 {_f(percentile(pool['i0'], 0.95))} | storm n={len(pool['storm'])} "
                  f"median {_f(median(pool['storm']))} p95 {_f(percentile(pool['storm'], 0.95))} | "
                  f"A12(storm>i0) {_f(a12(pool['storm'], pool['i0']), 2)}")
+    slow = {b: sum(r["slow_cycles"] for r in per[b]) for b in BLOCKS}
+    L.append(f"cycles slower than {SLOW_CYCLE_MS:.0f} ms end to end: i0 {slow['i0']}, "
+             f"storm {slow['storm']}")
     return rows, "\n".join(L) + "\n"
 
 
@@ -214,10 +291,16 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("campaign_dir", type=Path)
     p.add_argument("--out", type=Path, default=None, help="directory for rounds.csv and summary.txt")
+    p.add_argument("--allow-mixed", action="store_true",
+                   help="pool valid rounds that differ in intensity, protocol, commit or boot")
     args = p.parse_args(argv)
     if not args.campaign_dir.is_dir():
         p.error(f"{args.campaign_dir} is not a directory")
-    rows, text = summarize(args.campaign_dir)
+    try:
+        rows, text = summarize(args.campaign_dir, args.allow_mixed)
+    except MixedRoundsError as e:
+        print(f"[ERROR] {e}", file=sys.stderr)
+        return 2
     out = args.out or args.campaign_dir
     out.mkdir(parents=True, exist_ok=True)
     fields = [k for k in rows[0] if not k.startswith("_")] if rows else []

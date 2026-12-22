@@ -33,10 +33,11 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 reqs() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(sum(v for k,v in d.items() if k.startswith(sys.argv[2])))" "$1" "$2"; }
-rlf() { docker exec mn.$1 sh -c "grep -ciE 'radio link failure|signal lost' /tmp/$1.log" 2>/dev/null || echo 0; }
+# grep -c prints 0 AND exits 1 on no match: do not add "|| echo 0" (gives "0\n0")
+rlf() { n=$(docker exec mn.$1 sh -c "grep -ciE 'radio link failure|signal lost' /tmp/$1.log; true" 2>/dev/null); echo "${n:-0}"; }
 
 cd "$REPO" || exit 1
-echo "boot_id=$(cat /proc/sys/kernel/random/boot_id) uptime_s=$(cut -d' ' -f1 /proc/uptime) a2_commit=$(git -C "$HERE" rev-parse --short HEAD)" | tee "$OUT/meta.txt"
+echo "boot_id=$(cat /proc/sys/kernel/random/boot_id) uptime_s=$(cut -d' ' -f1 /proc/uptime) a2_commit=$(git -C "$HERE" rev-parse --short HEAD) a2_dirty=$(git -C "$HERE" status --porcelain -- . | wc -l) a2_diff_sha1=$(git -C "$HERE" diff HEAD -- . | sha1sum | cut -c1-12)" | tee "$OUT/meta.txt"
 sudo ./fair5g down >/dev/null 2>&1
 sudo ./fair5g up --detach --ues-per-slice 1,2 >"$OUT/up.log" 2>&1 || { say "up failed"; exit 3; }
 for c in ue1 ue2_1 ue2_2; do
