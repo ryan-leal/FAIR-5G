@@ -1,0 +1,3 @@
+[ERROR] /home/fair5g/dev/fair5g-dev/runs/baseline1: 8 counted rounds have no host check (schema 1: idle ping read from the tests) and an idle ping median above 3.0 ms, the #45 limit: a degraded VM (#44) is likely: r001 (3.86 ms), r002 (3.455 ms), r003 (3.58 ms), r004 (3.59 ms), r005 (3.58 ms), r006 (3.505 ms), r007 (3.58 ms), r008 (3.59 ms).
+Use --allow-high-idle-ping to pool them anyway (the summary then carries a [WARN]).
+exit=2

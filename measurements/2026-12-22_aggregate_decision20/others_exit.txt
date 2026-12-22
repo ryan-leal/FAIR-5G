@@ -1,0 +1,7 @@
+baseline2 exit=0
+check2212 exit=0
+check45 exit=0
+check45b exit=0
+pilot2 exit=0
+baseline2_identical (summary.csv, summary.txt)
+check2212_identical (summary.csv, summary.txt)
