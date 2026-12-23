@@ -1,0 +1,9 @@
+boot_id=6cb487c2-9f48-41aa-8834-94e1ddd987d3 a2_commit=de97bba a2_dirty=0
+count=240 batch_s=12 cycles=6
+via=gnb2 generators=2 gen_cpus=1.0 amf_sack_ms=default
+repo=/home/fair5g/dev/fair5g-gnb2 repo_commit=de97bba repo_dirty=0 repo_diff_sha1=da39a3ee5e6b
+amf_sack_timeout_ms=200
+gnbs=gnb,gnb2
+sack_timeout_gnb=200
+sack_timeout_gnb2=200
+sack_timeout_amf=200

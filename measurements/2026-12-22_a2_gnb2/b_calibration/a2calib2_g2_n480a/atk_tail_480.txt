@@ -1,0 +1,98 @@
+===== a2-atk-1
+[a2] batch 1 2026-12-23T01:11:31.823Z
+[a2] batch 2 2026-12-23T01:11:43.864Z
+[a2] batch 3 2026-12-23T01:11:55.899Z
+[a2] batch 4 2026-12-23T01:12:07.983Z
+[a2] batch 5 2026-12-23T01:12:20.060Z
+[a2] batch 6 2026-12-23T01:12:32.084Z
+[a2] batch 7 2026-12-23T01:12:44.139Z
+[2026-12-23 01:12:46.072] [001019000000167|nas] [info] Initial Registration is successful
+[2026-12-23 01:12:46.076] [001019000000168|nas] [debug] Authentication Request received
+[2026-12-23 01:12:46.076] [001019000000168|nas] [debug] Received SQN [000000000101]
+[2026-12-23 01:12:46.076] [001019000000168|nas] [debug] SQN-MS [000000000000]
+[2026-12-23 01:12:46.077] [001019000000171|nas] [debug] Configuration Update Command received
+[2026-12-23 01:12:46.077] [001019000000167|nas] [debug] Configuration Update Command received
+[2026-12-23 01:12:46.089] [001019000000168|nas] [debug] Security Mode Command received
+[2026-12-23 01:12:46.089] [001019000000168|nas] [debug] Selected integrity[2] ciphering[0]
+[2026-12-23 01:12:46.112] [001019000000166|nas] [info] UE switches to state [MM-DEREGISTERED/PLMN-SEARCH]
+[2026-12-23 01:12:46.112] [001019000000166|rrc] [debug] New signal detected for cell[1], total [1] cells in coverage
+[2026-12-23 01:12:46.119] [001019000000166|nas] [info] Selected plmn[001/01]
+[2026-12-23 01:12:46.119] [001019000000166|rrc] [info] Selected cell plmn[001/01] tac[1] category[SUITABLE]
+[2026-12-23 01:12:46.119] [001019000000166|nas] [info] UE switches to state [MM-DEREGISTERED/PS]
+[2026-12-23 01:12:46.119] [001019000000166|nas] [info] UE switches to state [MM-DEREGISTERED/NORMAL-SERVICE]
+[2026-12-23 01:12:46.119] [001019000000166|nas] [debug] Initial registration required due to [MM-DEREG-NORMAL-SERVICE]
+[2026-12-23 01:12:46.119] [001019000000166|nas] [debug] UAC access attempt is allowed for identity[0], category[MO_sig]
+[2026-12-23 01:12:46.120] [001019000000166|nas] [debug] Sending Initial Registration
+[2026-12-23 01:12:46.120] [001019000000166|nas] [info] UE switches to state [MM-REGISTER-INITIATED]
+[2026-12-23 01:12:46.120] [001019000000166|rrc] [debug] Sending RRC Setup Request
+[2026-12-23 01:12:46.126] [001019000000166|rrc] [info] RRC connection established
+[2026-12-23 01:12:46.126] [001019000000166|rrc] [info] UE switches to state [RRC-CONNECTED]
+[2026-12-23 01:12:46.126] [001019000000166|nas] [info] UE switches to state [CM-CONNECTED]
+[2026-12-23 01:12:46.127] [001019000000168|nas] [debug] Registration accept received
+[2026-12-23 01:12:46.127] [001019000000168|nas] [info] UE switches to state [MM-REGISTERED/NORMAL-SERVICE]
+[2026-12-23 01:12:46.127] [001019000000168|nas] [debug] Sending Registration Complete
+[2026-12-23 01:12:46.128] [001019000000168|nas] [info] Initial Registration is successful
+[2026-12-23 01:12:46.162] [001019000000165|nas] [info] UE switches to state [MM-DEREGISTERED/PLMN-SEARCH]
+[2026-12-23 01:12:46.163] [001019000000165|rrc] [debug] New signal detected for cell[1], total [1] cells in coverage
+[2026-12-23 01:12:46.166] [001019000000165|nas] [info] Selected plmn[001/01]
+[2026-12-23 01:12:46.166] [001019000000165|rrc] [info] Selected cell plmn[001/01] tac[1] category[SUITABLE]
+[2026-12-23 01:12:46.166] [001019000000165|nas] [info] UE switches to state [MM-DEREGISTERED/PS]
+[2026-12-23 01:12:46.166] [001019000000165|nas] [info] UE switches to state [MM-DEREGISTERED/NORMAL-SERVICE]
+[2026-12-23 01:12:46.166] [001019000000165|nas] [debug] Initial registration required due to [MM-DEREG-NORMAL-SERVICE]
+[2026-12-23 01:12:46.166] [001019000000165|nas] [debug] UAC access attempt is allowed for identity[0], category[MO_sig]
+[2026-12-23 01:12:46.166] [001019000000165|nas] [debug] Sending Initial Registration
+[2026-12-23 01:12:46.166] [001019000000165|nas] [info] UE switches to state [MM-REGISTER-INITIATED]
+[2026-12-23 01:12:46.166] [001019000000165|rrc] [debug] Sending RRC Setup Request
+[2026-12-23 01:12:46.170] [001019000000165|rrc] [info] RRC connection established
+[2026-12-23 01:12:46.170] [001019000000165|rrc] [info] UE switches to state [RRC-CONNECTED]
+[2026-12-23 01:12:46.170] [001019000000165|nas] [info] UE switches to state [CM-CONNECTED]
+
+===== a2-atk-2
+[a2] batch 1 2026-12-23T01:11:32.249Z
+[a2] batch 2 2026-12-23T01:11:44.278Z
+[a2] batch 3 2026-12-23T01:11:56.344Z
+[a2] batch 4 2026-12-23T01:12:08.366Z
+[a2] batch 5 2026-12-23T01:12:20.445Z
+[a2] batch 6 2026-12-23T01:12:32.480Z
+[a2] batch 7 2026-12-23T01:12:44.539Z
+[2026-12-23 01:12:46.146] [001019000000439|nas] [info] Selected plmn[001/01]
+[2026-12-23 01:12:46.147] [001019000000439|rrc] [info] Selected cell plmn[001/01] tac[1] category[SUITABLE]
+[2026-12-23 01:12:46.147] [001019000000439|nas] [info] UE switches to state [MM-DEREGISTERED/PS]
+[2026-12-23 01:12:46.147] [001019000000439|nas] [info] UE switches to state [MM-DEREGISTERED/NORMAL-SERVICE]
+[2026-12-23 01:12:46.147] [001019000000439|nas] [debug] Initial registration required due to [MM-DEREG-NORMAL-SERVICE]
+[2026-12-23 01:12:46.147] [001019000000439|nas] [debug] UAC access attempt is allowed for identity[0], category[MO_sig]
+[2026-12-23 01:12:46.147] [001019000000439|nas] [debug] Sending Initial Registration
+[2026-12-23 01:12:46.147] [001019000000439|nas] [info] UE switches to state [MM-REGISTER-INITIATED]
+[2026-12-23 01:12:46.147] [001019000000439|rrc] [debug] Sending RRC Setup Request
+[2026-12-23 01:12:46.153] [001019000000439|rrc] [info] RRC connection established
+[2026-12-23 01:12:46.153] [001019000000439|rrc] [info] UE switches to state [RRC-CONNECTED]
+[2026-12-23 01:12:46.153] [001019000000439|nas] [info] UE switches to state [CM-CONNECTED]
+[2026-12-23 01:12:46.193] [001019000000424|nas] [info] UE switches to state [MM-DEREGISTERED/PLMN-SEARCH]
+[2026-12-23 01:12:46.194] [001019000000424|rrc] [debug] New signal detected for cell[1], total [1] cells in coverage
+[2026-12-23 01:12:46.197] [001019000000424|nas] [info] Selected plmn[001/01]
+[2026-12-23 01:12:46.197] [001019000000424|rrc] [info] Selected cell plmn[001/01] tac[1] category[SUITABLE]
+[2026-12-23 01:12:46.197] [001019000000424|nas] [info] UE switches to state [MM-DEREGISTERED/PS]
+[2026-12-23 01:12:46.197] [001019000000424|nas] [info] UE switches to state [MM-DEREGISTERED/NORMAL-SERVICE]
+[2026-12-23 01:12:46.197] [001019000000424|nas] [debug] Initial registration required due to [MM-DEREG-NORMAL-SERVICE]
+[2026-12-23 01:12:46.197] [001019000000424|nas] [debug] UAC access attempt is allowed for identity[0], category[MO_sig]
+[2026-12-23 01:12:46.197] [001019000000424|nas] [debug] Sending Initial Registration
+[2026-12-23 01:12:46.197] [001019000000424|nas] [info] UE switches to state [MM-REGISTER-INITIATED]
+[2026-12-23 01:12:46.197] [001019000000424|rrc] [debug] Sending RRC Setup Request
+[2026-12-23 01:12:46.200] [001019000000424|rrc] [info] RRC connection established
+[2026-12-23 01:12:46.200] [001019000000424|rrc] [info] UE switches to state [RRC-CONNECTED]
+[2026-12-23 01:12:46.200] [001019000000424|nas] [info] UE switches to state [CM-CONNECTED]
+[2026-12-23 01:12:46.244] [001019000000423|nas] [info] UE switches to state [MM-DEREGISTERED/PLMN-SEARCH]
+[2026-12-23 01:12:46.245] [001019000000423|rrc] [debug] New signal detected for cell[1], total [1] cells in coverage
+[2026-12-23 01:12:46.249] [001019000000423|nas] [info] Selected plmn[001/01]
+[2026-12-23 01:12:46.249] [001019000000423|rrc] [info] Selected cell plmn[001/01] tac[1] category[SUITABLE]
+[2026-12-23 01:12:46.249] [001019000000423|nas] [info] UE switches to state [MM-DEREGISTERED/PS]
+[2026-12-23 01:12:46.249] [001019000000423|nas] [info] UE switches to state [MM-DEREGISTERED/NORMAL-SERVICE]
+[2026-12-23 01:12:46.249] [001019000000423|nas] [debug] Initial registration required due to [MM-DEREG-NORMAL-SERVICE]
+[2026-12-23 01:12:46.249] [001019000000423|nas] [debug] UAC access attempt is allowed for identity[0], category[MO_sig]
+[2026-12-23 01:12:46.249] [001019000000423|nas] [debug] Sending Initial Registration
+[2026-12-23 01:12:46.249] [001019000000423|nas] [info] UE switches to state [MM-REGISTER-INITIATED]
+[2026-12-23 01:12:46.249] [001019000000423|rrc] [debug] Sending RRC Setup Request
+[2026-12-23 01:12:46.253] [001019000000423|rrc] [info] RRC connection established
+[2026-12-23 01:12:46.253] [001019000000423|rrc] [info] UE switches to state [RRC-CONNECTED]
+[2026-12-23 01:12:46.254] [001019000000423|nas] [info] UE switches to state [CM-CONNECTED]
+

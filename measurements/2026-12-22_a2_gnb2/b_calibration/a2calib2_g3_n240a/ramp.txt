@@ -1,0 +1,3 @@
+N      offered  served    succ      gen_ok victim_t_reg_ms
+240    20.0     0.00      0.00      NO:gnb2_down 19.0 18.0 20.0 
+stopped: NO:gnb2_down

@@ -1,0 +1,28 @@
+2026-12-22T18:28:55-0300 fair5g-virtual-machine kernel: nr-gnb[53286]: segfault at c1b ip 000061737a450aec sp 0000792a78f42d20 error 4 in nr-gnb[61737a411000+1b6000] likely on CPU 1 (core 0, socket 2)
+2026-12-22T18:29:49-0300 fair5g-virtual-machine kernel: traps: open5gs-udmd[52958] general protection fault ip:7793c1b21898 sp:7793be55e1c0 error:0 in libc.so.6[7793c1b21000+195000]
+2026-12-22T18:41:08-0300 fair5g-virtual-machine kernel: traps: open5gs-udmd[114260] general protection fault ip:75134b272898 sp:751347caf1c0 error:0 in libc.so.6[75134b272000+195000]
+2026-12-22T20:18:50-0300 fair5g-virtual-machine kernel: traps: open5gs-udmd[253158] general protection fault ip:76c82fbb4898 sp:76c82c5f11c0 error:0 in libc.so.6[76c82fbb4000+195000]
+2026-12-22T20:23:20-0300 fair5g-virtual-machine kernel: traps: open5gs-udmd[265158] general protection fault ip:7394e6169898 sp:7394e2ba61c0 error:0 in libc.so.6[7394e6169000+195000]
+2026-12-22T20:57:22-0300 fair5g-virtual-machine kernel: nr-gnb[313296]: segfault at 7cb ip 000064b9d8847aec sp 000078111e906d20 error 4 in nr-gnb[64b9d8808000+1b6000] likely on CPU 0 (core 0, socket 0)
+2026-12-22T21:07:00-0300 fair5g-virtual-machine kernel: traps: nr-gnb[339583] general protection fault ip:5eaa120aaaec sp:74c50e7fbd20 error:0 in nr-gnb[5eaa1206b000+1b6000]
+2026-12-22T21:08:24-0300 fair5g-virtual-machine kernel: traps: open5gs-udmd[339282] general protection fault ip:74b53b298898 sp:74b537cd51c0 error:0 in libc.so.6[74b53b298000+195000]
+2026-12-22T21:11:41-0300 fair5g-virtual-machine kernel: nr-gnb[411860]: segfault at 75a1f66a6652 ip 00005e39daa7faec sp 000075a6c7ffed20 error 4 in nr-gnb[5e39daa40000+1b6000] likely on CPU 3 (core 0, socket 6)
+2026-12-22T21:12:17-0300 fair5g-virtual-machine kernel: traps: open5gs-smfd[411622] general protection fault ip:7c72d5798898 sp:7c72be976680 error:0 in libc.so.6[7c72d5798000+195000]
+2026-12-22T21:17:25-0300 fair5g-virtual-machine kernel: nr-gnb[439504]: segfault at 19 ip 000062af5bc22aec sp 00007c21c7ffed20 error 4 in nr-gnb[62af5bbe3000+1b6000] likely on CPU 2 (core 0, socket 4)
+2026-12-22T21:20:57-0300 fair5g-virtual-machine kernel: nr-gnb[462843]: segfault at 1a2a045c1a2 ip 000060af5b21caec sp 00007cb79fffed20 error 4 in nr-gnb[60af5b1dd000+1b6000] likely on CPU 3 (core 0, socket 6)
+2026-12-22T21:48:37-0300 fair5g-virtual-machine kernel: nr-gnb[542310]: segfault at 1a2a05f17c3 ip 00006069d77deaec sp 00007260d8f57d20 error 4 in nr-gnb[6069d779f000+1b6000] likely on CPU 0 (core 0, socket 0)
+2026-12-22T21:52:40-0300 fair5g-virtual-machine kernel: traps: nr-gnb[567356] general protection fault ip:64067f8feaec sp:7d68a63bad20 error:0 in nr-gnb[64067f8bf000+1b6000]
+2026-12-22T22:13:11-0300 fair5g-virtual-machine kernel: traps: open5gs-udmd[641653] general protection fault ip:7b428f989898 sp:7b428c3c61c0 error:0 in libc.so.6[7b428f989000+195000]
+2026-12-22T22:15:39-0300 fair5g-virtual-machine kernel: nr-gnb[666760]: segfault at db ip 00005efc4b377aec sp 000071395498cd20 error 4 in nr-gnb[5efc4b338000+1b6000] likely on CPU 2 (core 0, socket 4)
+2026-12-22T22:17:03-0300 fair5g-virtual-machine kernel: traps: open5gs-udrd[666665] general protection fault ip:7d8af8ecb898 sp:7d8af3c7e680 error:0 in libc.so.6[7d8af8ecb000+195000]
+2026-12-22T22:19:28-0300 fair5g-virtual-machine kernel: nr-gnb[700482]: segfault at 63 ip 000063ab98230aec sp 00007a45c27fbd20 error 4 in nr-gnb[63ab981f1000+1b6000] likely on CPU 1 (core 0, socket 2)
+2026-12-22T22:23:21-0300 fair5g-virtual-machine kernel: traps: nr-gnb[734501] general protection fault ip:63e31c893aec sp:7934937fdd20 error:0 in nr-gnb[63e31c854000+1b6000]
+2026-12-22T22:24:46-0300 fair5g-virtual-machine kernel: traps: open5gs-udmd[734112] general protection fault ip:754214289898 sp:754210cc6680 error:0 in libc.so.6[754214289000+195000]
+2026-12-22T22:27:23-0300 fair5g-virtual-machine kernel: traps: nr-gnb[775819] general protection fault ip:58c222f27aec sp:7708b57fcd20 error:0 in nr-gnb[58c222ee8000+1b6000]
+2026-12-22T22:38:48-0300 fair5g-virtual-machine kernel: nr-gnb[838875]: segfault at 118 ip 000062034ea6aaec sp 00007700cd432d20 error 4 in nr-gnb[62034ea2b000+1b6000] likely on CPU 3 (core 0, socket 6)
+2026-12-22T22:47:30-0300 fair5g-virtual-machine kernel: traps: nr-gnb[874582] general protection fault ip:5c13f82a5aec sp:73a929d4dd20 error:0 in nr-gnb[5c13f8266000+1b6000]
+2026-12-22T22:51:20-0300 fair5g-virtual-machine kernel: traps: nr-gnb[900798] general protection fault ip:7e8c58775898 sp:7e8c55740ab0 error:0 in libc.so.6[7e8c58775000+195000]
+2026-12-22T22:51:44-0300 fair5g-virtual-machine kernel: traps: open5gs-udmd[900590] general protection fault ip:751992a1b898 sp:75198f4581c0 error:0 in libc.so.6[751992a1b000+195000]
+2026-12-22T22:54:50-0300 fair5g-virtual-machine kernel: nr-gnb[931747]: segfault at bf ip 0000570cd9eedaec sp 00007f2ec12d9d20 error 4 in nr-gnb[570cd9eae000+1b6000] likely on CPU 3 (core 0, socket 6)
+2026-12-22T22:58:04-0300 fair5g-virtual-machine kernel: nr-gnb[968556]: segfault at 1d4 ip 0000565f22582aec sp 00007b9ddaeecd20 error 4 in nr-gnb[565f22543000+1b6000] likely on CPU 3 (core 0, socket 6)
+2026-12-22T23:05:13-0300 fair5g-virtual-machine kernel: traps: nr-gnb[1034423] general protection fault ip:63db4172faec sp:7db667ffed20 error:0 in nr-gnb[63db416f0000+1b6000]

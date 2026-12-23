@@ -1,0 +1,2 @@
+N      offered  served    succ      gen_ok victim_t_reg_ms
+480    40.0     34.48     34.15     yes    76.0 38.0 52.0 

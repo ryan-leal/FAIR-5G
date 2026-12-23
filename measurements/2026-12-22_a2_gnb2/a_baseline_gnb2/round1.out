@@ -1,0 +1,18 @@
+2026-12-22T23:27:30.205+00:00 [gnb2base_2212/r001] round dir: /home/fair5g/dev/fair5g-gnb2/runs/gnb2base_2212/r001
+2026-12-22T23:27:30.243+00:00 [gnb2base_2212/r001] ── phase down_pre
+2026-12-22T23:27:31.999+00:00 [gnb2base_2212/r001] ── phase up
+2026-12-22T23:27:31.999+00:00 [gnb2base_2212/r001] starting scripts/up_v0.sh (detached)
+2026-12-22T23:28:11.039+00:00 [gnb2base_2212/r001] topology up (pid 290024)
+2026-12-22T23:28:11.040+00:00 [gnb2base_2212/r001] ── phase verify
+2026-12-22T23:28:11.739+00:00 [gnb2base_2212/r001] ── phase settle
+2026-12-22T23:29:13.827+00:00 [gnb2base_2212/r001] ── phase idle
+2026-12-22T23:31:23.503+00:00 [gnb2base_2212/r001] ── phase per_slice_s1_up
+2026-12-22T23:32:02.081+00:00 [gnb2base_2212/r001] ── phase per_slice_s1_down
+2026-12-22T23:32:41.054+00:00 [gnb2base_2212/r001] ── phase per_slice_s2_up
+2026-12-22T23:33:19.694+00:00 [gnb2base_2212/r001] ── phase per_slice_s2_down
+2026-12-22T23:33:58.473+00:00 [gnb2base_2212/r001] ── phase concurrent_up
+2026-12-22T23:34:37.390+00:00 [gnb2base_2212/r001] ── phase concurrent_down
+2026-12-22T23:35:10.363+00:00 [gnb2base_2212/r001] ── phase collect
+2026-12-22T23:35:10.812+00:00 [gnb2base_2212/r001] ── phase down
+2026-12-22T23:35:10.813+00:00 [gnb2base_2212/r001] down
+2026-12-22T23:35:26.006+00:00 [gnb2base_2212/r001] round finished: VALID; exit 0
