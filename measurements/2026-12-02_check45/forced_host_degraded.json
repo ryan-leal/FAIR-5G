@@ -1,0 +1,34 @@
+{
+  "validity": {
+    "valid": false,
+    "reasons": [
+      "host_degraded"
+    ]
+  },
+  "host_degraded": {
+    "ok": false,
+    "enabled": true,
+    "max_idle_ping_ms": 0.1,
+    "idle_median_ms": {
+      "ue1": 1.135,
+      "ue2": 1.125
+    },
+    "worst_median_ms": 1.135,
+    "slow_ues": [
+      "ue1",
+      "ue2"
+    ],
+    "no_replies": []
+  },
+  "config_max_idle_ping_ms": 0.1,
+  "protocol_conformant": false,
+  "phases": [
+    "down_pre",
+    "up",
+    "verify",
+    "settle",
+    "idle",
+    "collect",
+    "down"
+  ]
+}

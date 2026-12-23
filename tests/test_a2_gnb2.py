@@ -116,3 +116,38 @@ class CheckCommandTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MergedWith45Test(unittest.TestCase):
+    """feat/45-host-state merged into feat/a2-second-gnb (decision H, 2026-12-23):
+    a gnb2 round is schema 3, judged by host_degraded, and still records
+    config.a2_gnb2; the baseline's config has no a2_gnb2 key."""
+    PROFILE = "vmware17-ulm-hyperv,mitig-on,4vcpu,8gb"
+
+    def round_config(self, *argv):
+        import shutil
+        sys.path.insert(0, str(REPO_ROOT / "scripts"))
+        import campaign
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        specs = [mock.Mock(index=1, sst=1, sd_hex="000001", upf_subnet="10.45.0.0/16",
+                           upf_gateway="10.45.0.1", ambr_down_mbps=100, ambr_up_mbps=50,
+                           ues=[])]
+        with mock.patch.object(sys, "argv", ["campaign.py", "--campaign", "t", *argv]), \
+                mock.patch.object(campaign, "RUNS_DIR", tmp):
+            rnd = campaign.Round("t", campaign.parse_args(), specs)
+        self.addCleanup(rnd._log.close)
+        self.addCleanup(rnd._cmdlog.close)
+        return rnd.manifest
+
+    def test_gnb2_round_is_schema_3_and_conformant(self):
+        m = self.round_config("--a2-gnb2", "--host-profile", self.PROFILE)
+        self.assertEqual(m["schema_version"], 3)
+        self.assertIs(m["config"]["a2_gnb2"], True)
+        self.assertEqual(m["config"]["max_idle_ping_ms"], 3.0)
+        self.assertIs(m["config"]["protocol_conformant"], True)
+
+    def test_baseline_config_has_no_a2_key(self):
+        m = self.round_config("--host-profile", self.PROFILE)
+        self.assertNotIn("a2_gnb2", m["config"])
+        self.assertEqual(m["schema_version"], 3)

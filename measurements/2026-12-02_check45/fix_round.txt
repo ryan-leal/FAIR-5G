@@ -1,0 +1,159 @@
+# Real rounds after the review fixes of #45 (2026-12-09)
+# Branch feat/45-host-state at 24f3a38 (dirty=false), boot ed4de7fe, kernel 6.8.0-149,
+# host profile vmware17-ulm-hyperv,mitig-on,4vcpu,8gb. Driver: notes/check45b.sh (local).
+# Aggregation: scripts/aggregate_campaign.py of feat/campaign-aggregate at 0b2eee3.
+
+== driver log
+2026-12-09T21:22:12-03:00 === check45b start; branch feat/45-host-state 24f3a38; boot_id ed4de7fe-d0c9-4354-bdd1-c801dbc00e82; uptime 2734.52 s
+2026-12-09T21:25:33-03:00 canary fix45_inicio: idle median=1.03 ms dl=96.2 Mbps
+2026-12-09T21:25:49-03:00 round check45b
+2026-12-09T21:33:51-03:00 check45b exit 0
+2026-12-09T21:33:51-03:00 forced host_degraded round smoke45b
+2026-12-09T21:35:31-03:00 smoke45b exit 3
+2026-12-09T21:35:33-03:00 === check45b done
+
+== start canary (fix45_inicio)
+== [fix45_inicio] 2026-12-09T21:23:12-03:00  vCPUs 4  kernel 6.8.0-149-generic  uptime up 46 minutes
+== guest spectre_v2: Mitigation: IBRS; IBPB: conditional; STIBP: disabled; RSB filling; PBRSB-eIBRS: Not affected; BHI: SW loop, KVM: SW loop
+== slice 1 AMBR in the DB (must be 500/500 for this battery):
+001011234567891 {"downlink":{"value":100,"unit":2},"uplink":{"value":50,"unit":2}}
+idle   ping median 1.03 ms  p95 1.75 ms  loss 0/150
+dl     96.2 Mbits/sec   | gNB   9997 pkt/s | VM busy  19.7% | PSI  10.6% | UDP rcvbuf drops gNB 259 UE 232
+       ping under own load: median 1.09 ms  p95 2.83 ms  loss 0/110
+ul     48.0 Mbits/sec   | gNB   5107 pkt/s | VM busy  12.5% | PSI   6.4% | UDP rcvbuf drops gNB 78 UE 0
+dl4    96.0 Mbits/sec   | gNB   9877 pkt/s | VM busy  19.6% | PSI   9.9% | UDP rcvbuf drops gNB 430 UE 746
+dl_350 86.7 Mbits/sec   | gNB  33867 pkt/s | VM busy  63.7% | PSI  37.9% | UDP rcvbuf drops gNB 0 UE 85
+radio link failures in the UE log: 0
+
+== check45b/r001: manifest checks
+check45b: status=completed validity={'valid': True, 'reasons': []} conformant=True
+  checks.host_degraded = {"ok": true, "enabled": true, "degraded": false, "max_idle_ping_ms": 5.0, "idle_median_ms": {"ue1": 1.18, "ue2": 1.12}, "worst_median_ms": 1.18, "slow_ues": [], "no_replies": [], "no_replies_after_radio_loss": [], "reasons": []}
+  checks.radio = {"ok": true, "events": {}}
+smoke45b: status=completed validity={'valid': False, 'reasons': ['host_degraded']} conformant=False
+  checks.host_degraded = {"ok": false, "enabled": true, "degraded": true, "max_idle_ping_ms": 0.1, "idle_median_ms": {"ue1": 1.46, "ue2": 1.45}, "worst_median_ms": 1.46, "slow_ues": ["ue1", "ue2"], "no_replies": [], "no_replies_after_radio_loss": [], "reasons": ["host_degraded"]}
+  checks.radio = {"ok": true, "events": {}}
+
+== check45b/r001: round log around the idle checks
+2026-12-10T00:27:40.073+00:00 [check45b/r001] ── phase idle
+2026-12-10T00:29:48.976+00:00 [check45b/r001] ── phase per_slice_s1_up
+2026-12-10T00:29:41.188+00:00 rc=0 t=0.1s $ docker exec mn.ue1 sh -c grep -iE 'radio link failure|signal lost' /tmp/ue1.log; true
+2026-12-10T00:29:41.253+00:00 rc=0 t=0.1s $ docker exec mn.ue2 sh -c grep -iE 'radio link failure|signal lost' /tmp/ue2.log; true
+
+== smoke45b/r001 (forced: --max-idle-ping-ms 0.1, short, non-conformant): round log
+2026-12-10T00:35:04.703+00:00 [smoke45b/r001] ── phase idle
+2026-12-10T00:35:14.736+00:00 [smoke45b/r001]   idle ping median above 0.1 ms: ue1=1.46 ms, ue2=1.45 ms -> the VM looks degraded (#44): power-cycle it before the campaign
+2026-12-10T00:35:14.848+00:00 [smoke45b/r001] [INVALID] host_degraded
+2026-12-10T00:35:14.849+00:00 [smoke45b/r001] ── phase collect
+2026-12-10T00:35:15.292+00:00 [smoke45b/r001] ── phase down
+2026-12-10T00:35:15.293+00:00 [smoke45b/r001] down
+2026-12-10T00:35:31.503+00:00 [smoke45b/r001] round finished: INVALID (host_degraded); exit 3
+2026-12-10T00:35:14.792+00:00 rc=0 t=0.1s $ docker exec mn.ue1 sh -c grep -iE 'radio link failure|signal lost' /tmp/ue1.log; true
+2026-12-10T00:35:14.847+00:00 rc=0 t=0.1s $ docker exec mn.ue2 sh -c grep -iE 'radio link failure|signal lost' /tmp/ue2.log; true
+# commands.log stamps a command when it ENDS (t = duration, 0.1 s resolution); the
+# idle radio greps end after the host_degraded log line. The order itself is enforced
+# by check_after_idle (record_host_degraded runs, and saves, before check_radio).
+
+== aggregation of check45b
+== CAMPAIGN check45b: 1 rounds; 1 complete and conformant: 1 valid, 0 invalid (0.0%); 1 counted in the statistics
+   invalid rate = invalid / (complete and conformant); counted = those valid
+
+== CONFIGURATIONS (every distinct one, all rounds)
+b1120132: 1 rounds, 1 eligible, 1 counted
+    slices=2 ues_per_slice=1,1 ambr_mbps=s1:100/50,s2:10/10 ovs_meters=False settle_s=60 idle_s=120 iperf_duration_s=30 iperf_omit_s=2 iperf_protocol=tcp ping_interval_s=0.2 max_idle_ping_ms=5 gap_s=5 stall_min_zero_intervals=3
+
+== ROUND AUDIT
+round  class         valid  config   commit   boot     idle ms   min  main cause / reasons
+r001   eligible      True   b1120132 24f3a386 ed4de7fe    1.18   7.3  -
+distinct commits: ['24f3a38684ae']
+distinct boot ids: ['ed4de7fe-d0c9-4354-bdd1-c801dbc00e82']
+distinct host profiles: ['vmware17-ulm-hyperv,mitig-on,4vcpu,8gb']
+
+== INVALID ROUNDS (eligible) AND MAIN CAUSE
+none
+
+== IPERF3 TCP, received Mbps (per round, across rounds)
+phase       dir  sl ue       n miss      mean  ± CI95      sd   CV%    median       p95       min       max
+slice1      up    1 ue1      1    0     48.07       -       -     -     48.07     48.07     48.07     48.07
+slice1      down  1 ue1      1    0     96.15       -       -     -     96.15     96.15     96.15     96.15
+slice2      up    2 ue2      1    0      9.60       -       -     -      9.60      9.60      9.60      9.60
+slice2      down  2 ue2      1    0      9.62       -       -     -      9.62      9.62      9.62      9.62
+concurrent  up    1 ue1      1    0     47.75       -       -     -     47.75     47.75     47.75     47.75
+concurrent  up    2 ue2      1    0      9.60       -       -     -      9.60      9.60      9.60      9.60
+concurrent  down  1 ue1      1    0     96.34       -       -     -     96.34     96.34     96.34     96.34
+concurrent  down  2 ue2      1    0      9.65       -       -     -      9.65      9.65      9.65      9.65
+
+== IPERF3 retransmits per test
+phase       dir  sl ue       n miss      mean  ± CI95      sd   CV%    median       p95       min       max
+slice1      up    1 ue1      1    0     13856       -       -     -     13856     13856     13856     13856
+slice1      down  1 ue1      1    0     15842       -       -     -     15842     15842     15842     15842
+slice2      up    2 ue2      1    0      3606       -       -     -      3606      3606      3606      3606
+slice2      down  2 ue2      1    0      3669       -       -     -      3669      3669      3669      3669
+concurrent  up    1 ue1      1    0     13376       -       -     -     13376     13376     13376     13376
+concurrent  up    2 ue2      1    0      3725       -       -     -      3725      3725      3725      3725
+concurrent  down  1 ue1      1    0     17197       -       -     -     17197     17197     17197     17197
+concurrent  down  2 ue2      1    0      3555       -       -     -      3555      3555      3555      3555
+
+== PING, median RTT ms of each round
+phase       dir  sl ue       n miss      mean  ± CI95      sd   CV%    median       p95       min       max
+idle        -     1 ue1      1    0      1.18       -       -     -      1.18      1.18      1.18      1.18
+idle        -     2 ue2      1    0      1.12       -       -     -      1.12      1.12      1.12      1.12
+concurrent  up    1 ue1      1    0      1.16       -       -     -      1.16      1.16      1.16      1.16
+concurrent  up    2 ue2      1    0      1.14       -       -     -      1.14      1.14      1.14      1.14
+concurrent  down  1 ue1      1    0      1.18       -       -     -      1.18      1.18      1.18      1.18
+concurrent  down  2 ue2      1    0      1.16       -       -     -      1.16      1.16      1.16      1.16
+
+== PING, p95 RTT ms of each round
+phase       dir  sl ue       n miss      mean  ± CI95      sd   CV%    median       p95       min       max
+idle        -     1 ue1      1    0      3.23       -       -     -      3.23      3.23      3.23      3.23
+idle        -     2 ue2      1    0      3.16       -       -     -      3.16      3.16      3.16      3.16
+concurrent  up    1 ue1      1    0      3.20       -       -     -      3.20      3.20      3.20      3.20
+concurrent  up    2 ue2      1    0      3.69       -       -     -      3.69      3.69      3.69      3.69
+concurrent  down  1 ue1      1    0      4.12       -       -     -      4.12      4.12      4.12      4.12
+concurrent  down  2 ue2      1    0      2.69       -       -     -      2.69      2.69      2.69      2.69
+
+== PING, loss %
+phase       dir  sl ue       n miss      mean  ± CI95      sd   CV%    median       p95       min       max
+idle        -     1 ue1      1    0      0.00       -       -     -      0.00      0.00      0.00      0.00
+idle        -     2 ue2      1    0      0.00       -       -     -      0.00      0.00      0.00      0.00
+concurrent  up    1 ue1      1    0      0.62       -       -     -      0.62      0.62      0.62      0.62
+concurrent  up    2 ue2      1    0      0.00       -       -     -      0.00      0.00      0.00      0.00
+concurrent  down  1 ue1      1    0      0.00       -       -     -      0.00      0.00      0.00      0.00
+concurrent  down  2 ue2      1    0      0.62       -       -     -      0.62      0.62      0.62      0.62
+
+== CPU AND PRESSURE PER PHASE (mean across counted rounds)
+down_pre               busy  15.0%  cpu_some   2.0%  steal  0.0%  io_some  0.1%  duration    1.8 s
+up                     busy  67.9%  cpu_some  33.4%  steal  0.0%  io_some  0.9%  duration   46.1 s
+verify                 busy  44.5%  cpu_some  17.9%  steal  0.0%  io_some  0.4%  duration    0.9 s
+settle                 busy   7.2%  cpu_some   1.4%  steal  0.0%  io_some  0.0%  duration   60.1 s
+idle                   busy   8.5%  cpu_some   1.2%  steal  0.0%  io_some  0.0%  duration  121.0 s
+per_slice_s1_up        busy  41.8%  cpu_some   5.2%  steal  0.0%  io_some  0.0%  duration   32.4 s
+per_slice_s1_down      busy  50.9%  cpu_some  14.6%  steal  0.0%  io_some  0.4%  duration   32.4 s
+per_slice_s2_up        busy  35.2%  cpu_some   6.4%  steal  0.0%  io_some  0.8%  duration   32.4 s
+per_slice_s2_down      busy  32.6%  cpu_some   4.8%  steal  0.0%  io_some  0.8%  duration   32.5 s
+concurrent_up          busy  38.3%  cpu_some   9.6%  steal  0.0%  io_some  0.6%  duration   32.5 s
+concurrent_down        busy  51.1%  cpu_some  18.7%  steal  0.0%  io_some  0.5%  duration   32.6 s
+collect                busy  54.8%  cpu_some  17.8%  steal  0.0%  io_some  0.7%  duration    0.4 s
+down                   busy  42.6%  cpu_some  14.3%  steal  0.0%  io_some  4.2%  duration   15.1 s
+wrote rounds.csv, tests.csv, summary.csv, phases.csv, summary.txt in <tmp>/agg_check45b
+
+== aggregation of smoke45b
+== CAMPAIGN smoke45b: 1 rounds; 0 complete and conformant: 0 valid, 0 invalid (-); 0 counted in the statistics
+   invalid rate = invalid / (complete and conformant); counted = those valid
+   not in the rate, nonconformant: 1 (r001)
+
+== CONFIGURATIONS (every distinct one, all rounds)
+3db219d7: 1 rounds, 0 eligible, 0 counted
+    slices=2 ues_per_slice=1,1 ambr_mbps=s1:100/50,s2:10/10 ovs_meters=False settle_s=5 idle_s=10 iperf_duration_s=5 iperf_omit_s=2 iperf_protocol=tcp ping_interval_s=0.2 max_idle_ping_ms=0.1 gap_s=5 stall_min_zero_intervals=3
+
+== ROUND AUDIT
+round  class         valid  config   commit   boot     idle ms   min  main cause / reasons
+r001   nonconformant False  3db219d7 24f3a386 ed4de7fe    1.46   1.6  host_degraded / host_degraded
+distinct commits: ['24f3a38684ae']
+distinct boot ids: ['ed4de7fe-d0c9-4354-bdd1-c801dbc00e82']
+distinct host profiles: ['vmware17-ulm-hyperv,mitig-on,4vcpu,8gb']
+
+== INVALID ROUNDS (eligible) AND MAIN CAUSE
+none
+not in the rate:
+  r001 (nonconformant): host_degraded
+

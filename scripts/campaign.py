@@ -14,10 +14,21 @@ A round, in order:
                         (plus 2 s discarded at the start of each test, -O)
   8. concurrent         every slice at once, uplink then downlink, ping in parallel
 
-After every batch the UEs' logs are checked for a radio link failure; if one
-happened the round stops there, INVALID with radio_link_failure:<ue>.
   9. collect            M4 counters, OVS flows/meters, ONOS meters, logs, images
  10. down               always, even after a failure or Ctrl-C
+
+After every batch the UEs' logs are checked for a radio link failure; if one
+happened the round stops there, INVALID with radio_link_failure:<ue>.
+After the idle phase, BEFORE that radio check, the median idle RTT of every
+UE is compared with --max-idle-ping-ms (3 ms): above it the VM is in the
+degraded state of #44 (resumed after a host reboot), INVALID with host_degraded;
+a UE whose idle ping got no reply makes the round INVALID with
+idle_ping_no_replies:<ue> (the VM could not be verified), and a UE that lost
+more than --max-idle-ping-loss-pct (5 %) of its idle pings makes it INVALID
+with idle_ping_loss:<ue>. Neither of these two applies to a UE that lost the
+radio at the same point: the lost cell already explains the silence. Both checks are recorded even when both fail, and the
+reasons keep the order host_degraded, idle_ping_no_replies, idle_ping_loss,
+radio_link_failure.
 
 Everything lands in runs/<campaign>/rNNN/ with a manifest.json describing the
 round: commit, configuration, timestamps, per-phase CPU/memory/IO pressure and
@@ -30,9 +41,15 @@ Usage (from the repository root, inside tmux, as root):
 
     sudo python3 scripts/campaign.py --campaign baseline
     sudo python3 scripts/campaign.py --campaign baseline --ues-per-slice 2,1
-    sudo python3 scripts/campaign.py --campaign gnb2base --a2-gnb2   # A2's second gNB up, idle
+    sudo python3 scripts/campaign.py --campaign baseline \
+        --host-profile vmware17-ulm-hyperv,mitig-on,4vcpu,8gb
+    sudo python3 scripts/campaign.py --campaign gnb2base --a2-gnb2 \
+        --host-profile vmware17-ulm-hyperv,mitig-on,4vcpu,8gb    # A2's second gNB up, idle
     (invalid a2_gnb2_mismatch when gnb2 is not up and NG-set-up as requested,
     or is running without --a2-gnb2)
+
+Without --host-profile the host is recorded as 'unknown' and the round is
+marked protocol_conformant=false: fine for a quick test, never for data.
 
 Short smoke test (rounds are marked protocol_conformant=false):
 
@@ -53,6 +70,7 @@ import base64
 import fcntl
 import ipaddress
 import json
+import math
 import os
 import platform
 import re
@@ -71,7 +89,13 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from fair5gctl.core.slicing import build_slice_specs  # noqa: E402
 
-SCHEMA_VERSION = 1
+# 2: host state (boot id, uptime, spectre_v2, clocksource, host_profile) and
+#    the host_degraded check (#45). Fields were only added.
+# 3: the validity rules changed (#45, review): max_idle_ping_ms 5.0 -> 3.0,
+#    idle_ping_loss:<ue> (config.max_idle_ping_loss_pct), host_profile
+#    'unknown' -> protocol_conformant=false (config.protocol_deviations).
+#    Fields were only added.
+SCHEMA_VERSION = 3
 
 # Values approved for the protocol on #21. Any round run with other values is
 # still recorded, but flagged protocol_conformant=false so it never ends up in
@@ -88,7 +112,38 @@ PROTOCOL = {
     # OVS meters off: the AMBR is enforced by the gNB only (#41). Rounds with the
     # meters on are ablation rounds and must not mix with the baseline.
     "ovs_meters": False,
+    # Median idle RTT through the tunnel (THIS runner's idle phase: ping -I
+    # uesimtun0 to the UPF gateway, 0.2 s, 120 s) above which the VM counts as
+    # degraded (#44/#45). Calibration, 2026-12-09, round idle ping only:
+    #   good VM      1.0-2.66 ms  (baseline2, check45, check45b; worst median
+    #                              of any UE per round, 2.66 in baseline2)
+    #   degraded VM  3.45-3.86 ms (all 8 rounds of baseline1, the slow boot
+    #                              -11, slice 1 DL ~60 Mbps instead of ~96)
+    # The 9.3 ms often quoted for the degraded VM is the CANARY's idle ping
+    # (~/host_bench.sh), another measurement: do not compare it with this one.
+    # This is a calibration, not a validation: the same rounds chose the value,
+    # every degraded round comes from ONE boot (-11), and the good VM shows two
+    # unexplained levels (~1.0 ms in check45/check45b, ~2.5 ms in baseline2).
+    # It holds for --ues-per-slice 1,1 only: the check takes the WORST UE, so
+    # more UEs raise that maximum by themselves; recalibrate (one round per
+    # topology on a fresh VM) before A2's 2,1.
+    # The margin is thin (0.34 ms on the good side, 0.45 ms on the bad side):
+    # the idle ping is a WEAK separator, and the canary stays required at the
+    # start and end of every campaign. The strong one is the canary's packet
+    # rate with MSS 350 (good ~34k pkt/s, degraded ~5.8k), which belongs to
+    # the N-round loop, not to this per-round check.
+    "max_idle_ping_ms": 3.0,
+    # Idle ping loss above which a UE makes the round invalid
+    # (idle_ping_loss:<ue>): every calibration round above lost 0 %. loss_pct
+    # is over the probes actually transmitted (ping -c N -w T may send more
+    # than N when replies are lost), so near the limit it reads slightly low.
+    # A short stall (e.g. 4 s = 20 probes, 3.3 %) passes this check; it stays
+    # visible in max_consecutive_lost.
+    "max_idle_ping_loss_pct": 5.0,
 }
+
+HOST_PROFILE_DEFAULT = "unknown"
+HOST_PROFILE_RE = re.compile(r"^[A-Za-z0-9_.,:=+-]{1,128}$")
 
 PID_FILE = REPO_ROOT / ".fair5g_topology.pid"
 RUNS_DIR = REPO_ROOT / "runs"
@@ -131,7 +186,17 @@ class RunnerError(Exception):
 
 
 class RoundInvalid(Exception):
-    """The round cannot produce usable data; stop measuring, keep the record."""
+    """The round cannot produce usable data; stop measuring, keep the record.
+
+    Carries one or more reasons, most important first (e.g. host_degraded
+    before a radio_link_failure seen at the same point).
+    """
+
+    def __init__(self, *reasons: str):
+        if not reasons:
+            raise ValueError("RoundInvalid needs at least one reason")
+        super().__init__(*reasons)
+        self.reasons = list(reasons)
 
 
 class Interrupted(Exception):
@@ -195,6 +260,129 @@ def cpu_delta_pct(before: dict, after: dict) -> dict:
         "steal_pct": round(100.0 * (after["steal"] - before["steal"]) / total, 3),
         "busy_pct": round(100.0 * busy / total, 3),
         "iowait_pct": round(100.0 * (after["iowait"] - before["iowait"]) / total, 3),
+    }
+
+
+def _read_first_line(path: Path):
+    try:
+        return path.read_text().splitlines()[0].strip()
+    except (OSError, IndexError, ValueError):   # ValueError: undecodable bytes
+        return None
+
+
+def read_host_state(root: Path = Path("/")) -> dict:
+    """State of the VM that the measurements depend on but git does not see (#45).
+
+    boot_id changes on every boot, so rounds of one campaign can be grouped by
+    boot and a campaign that spans a power cycle is visible. uptime_s tells a
+    fresh boot from a long-running one. Neither tells whether the VM was
+    suspended and resumed after a host reboot (the degraded state of #44): the
+    idle-ping check covers that, and host_profile records what the guest
+    cannot see (hypervisor, mitigation setting, vCPUs, memory).
+
+    `root` exists for the tests; every value is None when unreadable.
+    """
+    uptime = _read_first_line(root / "proc" / "uptime")
+    try:
+        uptime_s = round(float(uptime.split()[0]), 1) if uptime else None
+    except ValueError:
+        uptime_s = None
+    return {
+        "boot_id": _read_first_line(root / "proc" / "sys" / "kernel" / "random" / "boot_id"),
+        "uptime_s": uptime_s,
+        "kernel": _read_first_line(root / "proc" / "sys" / "kernel" / "osrelease"),
+        "spectre_v2": _read_first_line(
+            root / "sys" / "devices" / "system" / "cpu" / "vulnerabilities" / "spectre_v2"),
+        "clocksource": _read_first_line(
+            root / "sys" / "devices" / "system" / "clocksource" / "clocksource0"
+            / "current_clocksource"),
+    }
+
+
+def evaluate_idle_ping(tests: list, max_median_ms: float, expected_ues=None,
+                       radio_lost=(),
+                       max_loss_pct: float = PROTOCOL["max_idle_ping_loss_pct"]) -> dict:
+    """The host_degraded check (#45) over the idle-phase ping records.
+
+    The VM is degraded when the median idle RTT of ANY UE exceeds
+    max_median_ms: in the degraded state every tunnel is slow, so one UE is
+    enough, and a single slow slice is just as unusable for a baseline.
+
+    The check fails closed: a UE without a median (no reply, or no idle ping
+    record at all for a UE in `expected_ues`) means the VM was NOT verified, so
+    the round is invalid with idle_ping_no_replies:<ue>. Nothing later in the
+    round would catch it otherwise: with no UE answering, the round would pass
+    without the VM ever being checked.
+
+    A UE that answered but lost more than max_loss_pct of its idle pings is
+    listed in lossy_ues and makes the round invalid with idle_ping_loss:<ue>:
+    a median over a few replies says little about the VM, and loss on an idle
+    tunnel is itself a fault. A UE whose loss is unknown (no ping summary, so
+    the ping did not end normally) counts as lossy: fail closed again.
+    A UE with no reply at all is only in no_replies, never also in lossy_ues.
+
+    A UE in `radio_lost` (radio link failure detected at the same point) is
+    still listed in no_replies / lossy_ues, but gives no idle_ping_no_replies
+    or idle_ping_loss reason: the lost cell explains the silence, and
+    radio_link_failure is the cause.
+
+    max_median_ms <= 0 disables the check (all three reasons); the medians and
+    losses are still recorded, and `degraded` is then always False (it is only
+    meaningful when `enabled`). max_loss_pct = 0 tolerates no loss at all.
+    `ok` is False whenever a reason applies or an enabled check left a UE
+    unverified. `reasons` lists what invalidates the round, in the order
+    host_degraded, idle_ping_no_replies, idle_ping_loss.
+    """
+    per_ue, loss_per_ue, slow, missing, lossy = {}, {}, [], [], []
+    for t in tests:
+        if t.get("phase") != "idle" or t.get("kind") != "ping":
+            continue
+        ue = t.get("ue")
+        median = (t.get("rtt_ms") or {}).get("median")
+        loss = t.get("loss_pct")
+        per_ue[ue] = median
+        loss_per_ue[ue] = loss
+        if median is None:
+            missing.append(ue)
+            continue
+        if max_median_ms > 0 and median > max_median_ms:
+            slow.append(ue)
+        if loss is None or loss > max_loss_pct:
+            lossy.append(ue)
+    for ue in expected_ues or []:
+        if ue not in per_ue:
+            per_ue[ue] = None
+            loss_per_ue[ue] = None
+            missing.append(ue)
+    enabled = max_median_ms > 0
+    lost = set(radio_lost)
+    unexplained = [u for u in missing if u not in lost]
+    unexplained_loss = [u for u in lossy if u not in lost]
+    reasons = []
+    if slow:
+        reasons.append("host_degraded")
+    if enabled and unexplained:
+        reasons.append(f"idle_ping_no_replies:{','.join(unexplained)}")
+    if enabled and unexplained_loss:
+        reasons.append(f"idle_ping_loss:{','.join(unexplained_loss)}")
+    medians = [m for m in per_ue.values() if m is not None]
+    losses = [v for v in loss_per_ue.values() if v is not None]
+    return {
+        "ok": not reasons and not (enabled and (missing or lossy)),
+        "enabled": enabled,
+        "degraded": bool(slow),
+        "max_idle_ping_ms": max_median_ms,
+        "max_idle_ping_loss_pct": max_loss_pct,
+        "idle_median_ms": per_ue,
+        "idle_loss_pct": loss_per_ue,
+        "worst_median_ms": max(medians) if medians else None,
+        "worst_loss_pct": max(losses) if losses else None,
+        "slow_ues": slow,
+        "no_replies": missing,
+        "no_replies_after_radio_loss": [u for u in missing if u in lost],
+        "lossy_ues": lossy,
+        "lossy_after_radio_loss": [u for u in lossy if u in lost],
+        "reasons": reasons,
     }
 
 
@@ -290,6 +478,29 @@ def summarize_iperf(data: dict) -> dict:
 
 # ── the round ────────────────────────────────────────────────────────────────
 
+def protocol_deviations(args) -> list:
+    """What makes a round non-conformant to the protocol, sorted; empty if none.
+
+    Every PROTOCOL parameter must have its protocol value, and the host must be
+    named: a round with host_profile 'unknown' cannot be told apart from a
+    round on another host, so it never counts as protocol data. The N-round
+    loop will require --host-profile; single rounds keep it optional for
+    quick tests.
+    """
+    used = {
+        "settle_s": args.settle, "idle_s": args.idle,
+        "iperf_duration_s": args.duration, "iperf_omit_s": args.omit,
+        "ping_interval_s": args.ping_interval, "ovs_meters": args.ovs_meters,
+        "max_idle_ping_ms": args.max_idle_ping_ms,
+        "max_idle_ping_loss_pct": args.max_idle_ping_loss_pct,
+    }
+    assert set(used) == set(PROTOCOL), "protocol_deviations() must cover every PROTOCOL key"
+    deviations = sorted(k for k, v in used.items() if v != PROTOCOL[k])
+    if args.host_profile == HOST_PROFILE_DEFAULT:
+        deviations.append("host_profile")
+    return deviations
+
+
 class Round:
     def __init__(self, campaign: str, args, specs):
         self.campaign = campaign
@@ -302,11 +513,8 @@ class Round:
         self.up_proc = None
         self.vmstat_proc = None
         self.tunnel_ips = {}   # ue name -> tunnel address
-        conformant = {
-            "settle_s": args.settle, "idle_s": args.idle,
-            "iperf_duration_s": args.duration, "iperf_omit_s": args.omit,
-            "ping_interval_s": args.ping_interval, "ovs_meters": args.ovs_meters,
-        } == PROTOCOL
+        deviations = protocol_deviations(args)
+        conformant = not deviations
         self.manifest = {
             "schema_version": SCHEMA_VERSION,
             "campaign": campaign,
@@ -328,9 +536,12 @@ class Round:
                 "ovs_meters": args.ovs_meters,
                 **({"a2_gnb2": True} if args.a2_gnb2 else {}),
                 "ping_interval_s": args.ping_interval,
+                "max_idle_ping_ms": args.max_idle_ping_ms,
+                "max_idle_ping_loss_pct": args.max_idle_ping_loss_pct,
                 "gap_s": GAP_S,
                 "stall_min_zero_intervals": STALL_MIN_ZERO_INTERVALS,
                 "protocol_conformant": conformant,
+                "protocol_deviations": deviations,
                 "slice_specs": [
                     {
                         "index": s.index,
@@ -526,13 +737,78 @@ def record_git_and_host(rnd: Round) -> None:
     meminfo = Path("/proc/meminfo").read_text().splitlines()
     mem_total = next((l.split()[1] for l in meminfo if l.startswith("MemTotal:")), None)
     rnd.manifest["host"] = {
-        "kernel": platform.release(),
         "cpus": os.cpu_count(),
         "mem_total_kb": int(mem_total) if mem_total else None,
         "python": platform.python_version(),
         "docker": rnd.run(["docker", "version", "--format", "{{.Server.Version}}"]).stdout.strip(),
+        "host_profile": rnd.args.host_profile,
+        **read_host_state(),
     }
+    if rnd.args.host_profile == HOST_PROFILE_DEFAULT:
+        rnd.log("[WARN] --host-profile not given; recorded as 'unknown', "
+                "so the round is NOT protocol-conformant")
     rnd.save_manifest()
+
+
+def record_host_degraded(rnd: Round, radio_lost=(), quiet: bool = False) -> list:
+    """Evaluate the idle ping (#44, #45), record it, and return the reasons it gives.
+
+    Does not raise: the caller decides when to stop, so this record is written
+    even when a later check (radio) fails at the same point.
+    """
+    expected = [ue.name for spec in rnd.specs for ue in spec.ues]
+    result = evaluate_idle_ping(rnd.manifest["tests"], rnd.args.max_idle_ping_ms, expected,
+                                radio_lost, rnd.args.max_idle_ping_loss_pct)
+    rnd.manifest["checks"]["host_degraded"] = result
+    rnd.save_manifest()
+    if quiet:
+        return result["reasons"]
+    if result["no_replies"]:
+        rnd.log(f"  idle ping without replies: {', '.join(result['no_replies'])}"
+                + (" -> the VM could not be verified" if result["enabled"] else ""))
+    if result["lossy_ues"]:
+        rnd.log(f"  idle ping loss above {rnd.args.max_idle_ping_loss_pct} % (or unknown): "
+                + ", ".join(f"{u}=" + ("unknown" if result["idle_loss_pct"][u] is None
+                                       else f"{result['idle_loss_pct'][u]} %")
+                            for u in result["lossy_ues"])
+                + (" -> the VM could not be verified" if result["enabled"] else ""))
+    if result["degraded"]:
+        rnd.log(f"  idle ping median above {rnd.args.max_idle_ping_ms} ms: "
+                + ", ".join(f"{u}={result['idle_median_ms'][u]} ms" for u in result["slow_ues"])
+                + " -> the VM looks degraded (#44): power-cycle it before the campaign")
+    return result["reasons"]
+
+
+def check_host_degraded(rnd: Round) -> None:
+    """Stop the round when the idle RTT says the VM is degraded or unverified."""
+    reasons = record_host_degraded(rnd)
+    if reasons:
+        raise RoundInvalid(*reasons)
+
+
+def record_invalid(rnd: Round, exc: RoundInvalid) -> None:
+    """Record EVERY reason the round stopped for, in the order they were given."""
+    for reason in exc.reasons:
+        rnd.invalidate(reason)
+
+
+def check_after_idle(rnd: Round) -> None:
+    """The checks that follow the idle phase, host state FIRST, then radio.
+
+    The idle-ping record is written before the radio check runs, so a degraded
+    VM that also lost the radio is recorded as both, with host_degraded first:
+    the RLF may be a consequence of the degraded VM, never the other way round.
+    """
+    reasons = record_host_degraded(rnd)
+    try:
+        check_radio(rnd, "idle")
+    except RoundInvalid as e:
+        # A UE that lost the cell cannot answer the ping: re-judge so its
+        # silence is not reported as a second, independent failure.
+        lost = list((rnd.manifest["checks"].get("radio") or {}).get("events") or {})
+        reasons = record_host_degraded(rnd, radio_lost=lost, quiet=True) + e.reasons
+    if reasons:
+        raise RoundInvalid(*reasons)
 
 
 def run_down(rnd: Round, out: str) -> bool:
@@ -926,7 +1202,27 @@ def parse_args():
     p.add_argument("--a2-gnb2", action="store_true",
                    help="also start A2's second gNB (attackers only, off the OVS switch); "
                         "recorded as config.a2_gnb2, a different topology from the baseline")
+    p.add_argument("--host-profile", default=HOST_PROFILE_DEFAULT,
+                   help="what the guest cannot see about its host, recorded in the manifest, "
+                        "e.g. vmware17-ulm-hyperv,mitig-on,4vcpu,8gb (default: unknown, "
+                        "which makes the round NOT protocol-conformant)")
+    p.add_argument("--max-idle-ping-ms", type=float, default=PROTOCOL["max_idle_ping_ms"],
+                   help="median idle RTT above which the round is INVALID with host_degraded; "
+                        "a UE whose idle ping gets no reply makes it INVALID with "
+                        "idle_ping_no_replies:<ue>, one that loses more than "
+                        "--max-idle-ping-loss-pct INVALID with idle_ping_loss:<ue> "
+                        "(default: %(default)s; 0 disables all three)")
+    p.add_argument("--max-idle-ping-loss-pct", type=float,
+                   default=PROTOCOL["max_idle_ping_loss_pct"],
+                   help="idle ping loss (%%) above which a UE makes the round INVALID with "
+                        "idle_ping_loss:<ue>; 0 tolerates no loss (default: %(default)s)")
     args = p.parse_args()
+    if not HOST_PROFILE_RE.match(args.host_profile):
+        p.error("--host-profile: 1-128 characters from [A-Za-z0-9_.,:=+-]")
+    if not math.isfinite(args.max_idle_ping_ms) or args.max_idle_ping_ms < 0:
+        p.error("--max-idle-ping-ms must be a finite number >= 0")
+    if not math.isfinite(args.max_idle_ping_loss_pct) or not 0 <= args.max_idle_ping_loss_pct <= 100:
+        p.error("--max-idle-ping-loss-pct must be a finite number in [0, 100]")
     if args.omit < 0:
         p.error("--omit must be >= 0")
     if not CAMPAIGN_NAME_RE.match(args.campaign):
@@ -993,7 +1289,7 @@ def main() -> int:
             docker_stats(rnd, "docker_stats_idle_start.jsonl")
             with rnd.phase("idle"):
                 run_idle(rnd)
-            check_radio(rnd, "idle")
+            check_after_idle(rnd)
             docker_stats(rnd, "docker_stats_idle_end.jsonl")
             for spec in specs:
                 for direction in ("up", "down"):
@@ -1010,7 +1306,7 @@ def main() -> int:
                     run_iperf_batch(rnd, "concurrent", specs, direction, with_ping=True)
                 check_radio(rnd, f"concurrent_{direction}")
         except RoundInvalid as e:
-            rnd.invalidate(str(e))
+            record_invalid(rnd, e)
         finally:
             # Collect whenever the environment got far enough to have counters.
             if PID_FILE.exists():

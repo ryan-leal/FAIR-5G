@@ -1,0 +1,4 @@
+round schema conformant deviations max_idle_ping_ms max_idle_ping_loss_pct host_profile uptime_s clocksource worst_median_ms worst_loss_pct ok validity
+r001 3 True [] 3.0 5.0 vmware17-ulm-hyperv,mitig-on,4vcpu,8gb 1141.3 tsc 1.0 0.0 True {'valid': True, 'reasons': []}
+r002 3 True [] 3.0 5.0 vmware17-ulm-hyperv,mitig-on,4vcpu,8gb 1613.8 tsc 1.02 0.0 True {'valid': True, 'reasons': []}
+r003 3 True [] 3.0 5.0 vmware17-ulm-hyperv,mitig-on,4vcpu,8gb 2088.9 tsc 1.02 0.0 True {'valid': True, 'reasons': []}
