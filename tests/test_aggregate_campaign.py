@@ -538,13 +538,113 @@ class AggregateTest(unittest.TestCase):
         self.write(a, b)
         agg.aggregate(self.camp, self.camp)
 
-    def test_high_idle_with_the_host_check_is_not_refused_but_a_loose_limit_warns(self):
-        # schema >= 2 rounds were judged by campaign.py; schema 2 used 5.0 ms,
-        # which misses the degraded state (3.45-3.86 ms): a [WARN], no refusal.
+    def test_schema2_round_judged_at_5ms_above_3ms_is_refused(self):
+        # decision of 2026-12-23 (G): schema 2 used 5.0 ms, which misses the
+        # degraded state (3.45-3.86 ms): refused like schema 1, same flag.
+        m = manifest("r001", schema=2)
+        m["checks"]["host_degraded"].update(worst_median_ms=4.0, max_idle_ping_ms=5.0)
+        n = manifest("r002", schema=2)
+        n["checks"]["host_degraded"].update(worst_median_ms=2.0, max_idle_ping_ms=5.0)
+        self.write(m, n)
+        with self.assertRaises(agg.UnjudgedHostError) as cm:
+            agg.aggregate(self.camp, self.camp)
+        self.assertIn("1 counted rounds before schema 3 were judged with an idle-ping limit above "
+                      "3.0 ms", str(cm.exception))
+        self.assertIn("r001 (4.0 ms, limit 5.0)", str(cm.exception))
+        self.assertNotIn("r002", str(cm.exception))
+        self.assertFalse((self.camp / "summary.csv").exists())
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertEqual(agg.main([str(self.camp), "--quiet"]), 2)
+        self.assertIn("--allow-high-idle-ping", err.getvalue())
+
+    def test_schema2_override_is_recorded_once(self):
         m = manifest("r001", schema=2)
         m["checks"]["host_degraded"].update(worst_median_ms=4.0, max_idle_ping_ms=5.0)
         self.write(m)
-        text = agg.aggregate(self.camp, self.camp)
+        text = agg.aggregate(self.camp, self.camp, allow_high_idle_ping=True)
+        self.assertIn("[WARN] --allow-high-idle-ping overrode a refusal: 1 counted rounds "
+                      "before schema 3", text)
+        # the override line records it; no second, generic loose-limit line
+        self.assertNotIn("[WARN] 1 counted rounds were judged with an idle-ping limit", text)
+
+    def test_schema2_with_the_check_off_above_3ms_is_refused(self):
+        m = manifest("r001", schema=2)
+        m["checks"]["host_degraded"].update(worst_median_ms=3.2, max_idle_ping_ms=0.0,
+                                            enabled=False)
+        self.write(m)
+        with self.assertRaises(agg.UnjudgedHostError) as cm:
+            agg.aggregate(self.camp, self.camp)
+        self.assertIn("r001 (3.2 ms, limit off)", str(cm.exception))
+
+    def test_schema2_at_the_limit_is_not_refused(self):
+        m = manifest("r001", schema=2)
+        m["checks"]["host_degraded"].update(worst_median_ms=3.0, max_idle_ping_ms=5.0)
+        self.write(m)
+        self.assertNotIn("overrode", agg.aggregate(self.camp, self.camp))
+
+    def test_schema2_and_schema1_refusals_are_reported_together(self):
+        a, b = self._schema1_high_idle()
+        c = manifest("r003", schema=2)
+        c["checks"]["host_degraded"].update(worst_median_ms=4.0, max_idle_ping_ms=5.0)
+        c["host"]["kernel"] = "6.8.0-138-generic"
+        self.write(a, b, c)
+        with self.assertRaises(agg.UnjudgedHostError) as cm:
+            agg.aggregate(self.camp, self.camp, allow_mixed_hosts=True)
+        self.assertIn("r001 (3.45 ms)", str(cm.exception))
+        self.assertIn("r003 (4.0 ms, limit 5.0)", str(cm.exception))
+
+    def _loose2(self, rnd="r001", **kw):
+        m = manifest(rnd, schema=2, **kw)
+        m["checks"]["host_degraded"].update(worst_median_ms=4.0, max_idle_ping_ms=5.0)
+        return m
+
+    def test_schema_version_not_a_number_is_refused_not_warned(self):
+        # review of G: "2" (a string) or a missing version must not slip through to [WARN]
+        for sv in ("2", None):
+            with self.subTest(schema_version=sv):
+                m = self._loose2()
+                if sv is None:
+                    del m["schema_version"]
+                else:
+                    m["schema_version"] = sv
+                d = self._write_dir(f"sv_{sv}", m)
+                with self.assertRaises(agg.UnjudgedHostError):
+                    agg.aggregate(d, d)
+
+    def test_invalid_schema2_round_is_not_refused(self):
+        self.write(self._loose2(valid=False, reasons=["radio_link_failure:ue1"]),
+                   manifest("r002", schema=2))
+        self.assertNotIn("overrode", agg.aggregate(self.camp, self.camp))
+
+    def test_nonconformant_schema2_round_refused_only_when_included(self):
+        self.write(self._loose2(conformant=False), manifest("r002", schema=2))
+        self.assertNotIn("overrode", agg.aggregate(self.camp, self.camp))
+        with self.assertRaises(agg.UnjudgedHostError):
+            agg.aggregate(self.camp, self.camp, include_nonconformant=True)
+
+    def test_split_by_config_tags_the_schema2_refusal(self):
+        a = self._loose2("r001")
+        b = manifest("r002", schema=2, ambr=(500, 50))
+        d = self._write_dir("split_g", a, b)
+        with self.assertRaises(agg.UnjudgedHostError) as cm:
+            agg.aggregate(d, d, split_by_config=True)
+        self.assertIn("(configuration ", str(cm.exception))
+        text = agg.aggregate(d, d, split_by_config=True, allow_high_idle_ping=True)
+        over = [l for l in text.splitlines() if "overrode a refusal" in l]
+        self.assertEqual(len(over), 1)
+        self.assertIn("r001 (4.0 ms, limit 5.0)", over[0])
+
+    def test_main_returns_0_with_the_flag_for_schema2(self):
+        self.write(self._loose2())
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(agg.main([str(self.camp), "--quiet", "--allow-high-idle-ping"]), 0)
+
+    def test_schema3_with_a_loose_limit_only_warns(self):
+        m = manifest("r001", schema=3)
+        m["checks"]["host_degraded"].update(worst_median_ms=4.0, max_idle_ping_ms=5.0)
+        self.write(m)
+        text = agg.aggregate(self.camp, self.camp, include_nonconformant=True)
         self.assertNotIn("overrode", text)
         self.assertIn("[WARN] 1 counted rounds were judged with an idle-ping limit above 3.0 ms",
                       text)

@@ -62,9 +62,12 @@ that refusal back into a [WARN] that records the override. One kernel does not
 prove one boot (#44 was reproduced on -149): for rounds without the host check
 the worst idle-ping median and loss are taken from their idle ping tests
 (idle_ping_source=tests), and a counted round above IDLE_PING_LIMIT_MS is
-refused (decision of 2026-12-22: baseline1 is all such rounds);
---allow-high-idle-ping pools it anyway, with a [WARN] that records the
-override. With --split-by-config the refusals and the [WARN] lines are judged
+refused (decision of 2026-12-22: baseline1 is all such rounds), and so is a
+counted schema-2 round judged with a limit above it (schema 2's default was
+5.0 ms, which misses the degraded state) whose median is above it (decision
+of 2026-12-23); --allow-high-idle-ping pools them anyway, with a [WARN] that
+records the override. A schema-3 round judged with a looser limit, or with
+the check off, only gets a [WARN] (it is already off-protocol). With --split-by-config the refusals and the [WARN] lines are judged
 per configuration;
 with more than one boot id
 or host profile summary.csv gets boot_ids / host_profiles columns.
@@ -641,7 +644,8 @@ def mixing_warnings(counted: list) -> list:
                          f"ping median above {IDLE_PING_LIMIT_MS} ms (the #45 limit; a degraded "
                          f"VM, #44?): {', '.join(high)}")
         warns.append(warnings_line)
-    loose = loosely_judged_high_idle(counted)
+    # schema 2 rounds are refused instead (decision of 2026-12-23), see aggregate()
+    loose = loosely_judged_high_idle([m for m in counted if not before_schema3(m)])
     if loose:
         warns.append(f"[WARN] {len(loose)} counted rounds were judged with an idle-ping limit "
                      f"above {IDLE_PING_LIMIT_MS} ms (or none) and have a median above it "
@@ -784,6 +788,13 @@ SUMMARY_FIELDS = ["config_id", "phase", "direction", "slice", "ue", "kind", "met
                   "n_missing", "mean", "sd", "ci95", "cv_pct", "median", "p95", "min", "max"]
 
 
+def before_schema3(m: dict) -> bool:
+    """True unless the manifest says schema 3 or later (a numeric schema_version
+    >= 3). A string or missing version counts as older: refused, not warned."""
+    sv = m.get("schema_version")
+    return not (_is_value(sv) and sv >= 3)
+
+
 def high_idle_unjudged(rounds: list) -> list:
     """'rNNN (x ms)' for rounds without the host check whose idle-ping median > the limit."""
     return [f"{m.get('round')} ({med} ms)" for m in rounds
@@ -883,14 +894,22 @@ def aggregate(campaign_dir: Path, out_dir: Path, include_nonconformant: bool = F
 
     counted_rounds = [m for m in rounds if round_counts(m, include_nonconformant)]
     for cfg, ms in groups(counted_rounds):
-        high = high_idle_unjudged(ms)
-        if not high:
+        high, loose2 = high_idle_unjudged(ms), loosely_judged_high_idle(
+            [m for m in ms if before_schema3(m)])
+        if not high and not loose2:
             continue
         where = "" if cfg is None else f" (configuration {cfg})"
-        problem = (f"{len(high)} counted rounds have no host check (schema 1: idle ping read "
-                   f"from the tests) and an idle ping "
-                   f"median above {IDLE_PING_LIMIT_MS} ms, the #45 limit: a degraded VM (#44) "
-                   f"is likely: {', '.join(high)}.")
+        parts = []
+        if high:
+            parts.append(f"{len(high)} counted rounds have no host check (idle ping read from "
+                         f"the tests) and an idle ping median above "
+                         f"{IDLE_PING_LIMIT_MS} ms: {', '.join(high)}")
+        if loose2:
+            parts.append(f"{len(loose2)} counted rounds before schema 3 were judged with an idle-ping "
+                         f"limit above {IDLE_PING_LIMIT_MS} ms (or none) and have a median above "
+                         f"it: {', '.join(loose2)}")
+        problem = ("; ".join(parts) + f". {IDLE_PING_LIMIT_MS} ms is the #45 limit: a degraded "
+                   "VM (#44) is likely.")
         if not allow_high_idle_ping:
             raise UnjudgedHostError(f"{campaign_dir}{where}: {problem}\nUse "
                                     "--allow-high-idle-ping to pool them anyway (the summary "
@@ -945,9 +964,9 @@ def main(argv=None) -> int:
                    help="pool rounds without host state (schema < 2) that come from different "
                         "guest kernels, with a [WARN], instead of refusing them")
     p.add_argument("--allow-high-idle-ping", action="store_true",
-                   help=f"pool counted rounds without the host check (schema 1) whose idle "
-                        f"ping median is above {IDLE_PING_LIMIT_MS} ms, with a [WARN], instead "
-                        "of refusing them")
+                   help=f"pool counted rounds whose idle ping median is above "
+                        f"{IDLE_PING_LIMIT_MS} ms without the host check (schema 1) or judged "
+                        "with a looser limit (schema 2), with a [WARN], instead of refusing them")
     p.add_argument("--quiet", action="store_true", help="do not print the summary")
     args = p.parse_args(argv)
     if not args.campaign_dir.is_dir():
