@@ -1,5 +1,14 @@
 # A2 diagnostic: the ~200 ms waits are stalls of the shared NGAP SCTP association (2026-12-22)
 
+> **Correction (2026-12-22, later the same night, branch `feat/a2-second-gnb`,
+> `measurements/2026-12-22_a2_gnb2/`):** the 200 ms delayed SACK is set by
+> **Open5GS itself**, per socket (`spp_sackdelay`, SCTP_PEER_ADDR_PARAMS,
+> default 200 ms), which overrides `net.sctp.sack_timeout`. Setting the
+> sysctl to 10 ms in the AMF at container creation left the stalls at
+> 200–209 ms; setting `spp_sackdelay: 10` on the AMF's NGAP server made them
+> 11 ms and the victim's t_pdu dropped from ~213 to ~22 ms. Read "kernel
+> delayed SACK / sack_timeout" below as "Open5GS's delayed SACK".
+
 Question (review of the preliminary result, finding 1): under the storm the
 victim's t_reg rises but t_reg + t_pdu FALLS (235 → 143 ms), and t_reg never
 exceeds ~231 ms. Is the "slowdown" a ~200 ms wait that moves?

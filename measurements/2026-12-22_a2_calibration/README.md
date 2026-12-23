@@ -1,5 +1,23 @@
 # A2 calibration ramp (2026-12-22, one environment)
 
+> **Correction (2026-12-22, later the same night, branch `feat/a2-second-gnb`,
+> `measurements/2026-12-22_a2_gnb2/crashes/`):** at 50 reg/s the shared gNB
+> did not merely "fail": **nr-gnb segfaulted** (kernel log, 18:28:55,
+> `nr-gnb[53286]: segfault ... ip ...aec`, the same instruction as five later
+> crashes of gnb2 under storms: `nr::gnb::RlsUdpTask::send`, the broadcast
+> loop over the gNB's UE map). "No cells in coverage" for the victim and the
+> RLF of ue1 are the consequence: the cell of BOTH slices went down. The RLS
+> socket hypothesis below is withdrawn.
+>
+> **Correction (2026-12-22, later the same night, branch `feat/a2-second-gnb`,
+> `measurements/2026-12-22_a2_gnb2/`):** the 200 ms delayed SACK is set by
+> **Open5GS itself**, per socket (`spp_sackdelay`, SCTP_PEER_ADDR_PARAMS,
+> default 200 ms), which overrides `net.sctp.sack_timeout`. Setting the
+> sysctl to 10 ms in the AMF at container creation left the stalls at
+> 200–209 ms; setting `spp_sackdelay: 10` on the AMF's NGAP server made them
+> 11 ms and the victim's t_pdu dropped from ~213 to ~22 ms. Read "kernel
+> delayed SACK / sack_timeout" below as "Open5GS's delayed SACK".
+
 `scripts/a2/calibrate.sh runs/a2calib_2212 "50 100 200 500" 10 40` on an
 UNCOMMITTED tree: `meta.txt` says `a2_commit=314da78`, but victim_cycles.py
 already had the proc-table fix and the `dereg_rc` column of 7eddd2c, and

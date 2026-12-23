@@ -1,5 +1,14 @@
 # A2 preliminary result: slice-2 victim with and without a slice-1 registration storm (2026-12-22)
 
+> **Correction (2026-12-22, later the same night, branch `feat/a2-second-gnb`,
+> `measurements/2026-12-22_a2_gnb2/`):** the 200 ms delayed SACK is set by
+> **Open5GS itself**, per socket (`spp_sackdelay`, SCTP_PEER_ADDR_PARAMS,
+> default 200 ms), which overrides `net.sctp.sack_timeout`. Setting the
+> sysctl to 10 ms in the AMF at container creation left the stalls at
+> 200–209 ms; setting `spp_sackdelay: 10` on the AMF's NGAP server made them
+> 11 ms and the victim's t_pdu dropped from ~213 to ~22 ms. Read "kernel
+> delayed SACK / sack_timeout" below as "Open5GS's delayed SACK".
+
 PRELIMINARY: 3 paired rounds, one boot, one intensity, attackers on the
 victim's gNB. The first reading ("t_reg ~6x") was WRONG as worded: see
 "Reading", the review in `notes/review_a2.md` and the diagnostic in
