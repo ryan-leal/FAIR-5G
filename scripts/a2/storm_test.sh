@@ -115,7 +115,7 @@ for i in $(seq -f %02g 1 "$STORMS"); do
     crash=gnb_down_no_kernel_line
   fi
   failed=$(grep -o "failed switch-offs [0-9]*" "$D/stop.txt" | awk '{s+=$3} END{print s+0}')
-  terms=$(grep -o "SIGTERM [0-9]*" "$D/stop.txt" | awk '{s+=$2} END{print s+0}')
+  terms=$(grep -o "ended by SIGTERM [0-9]*" "$D/stop.txt" | awk '{s+=$4} END{print s+0}')
   held=$(grep -o "held at a SIGTERM [0-9]*" "$D/stop.txt" | awk '{s+=$5} END{print s+0}')
   forced=$(grep -c "removed by force" "$D/stop.txt")
   printf "%-4s %-12s %-8s %-22s %-8s %-8s %s\n" "$i" "$rate" ok "$crash" "$crash_s" "$phase" \
