@@ -46,6 +46,7 @@ STATUS=running
 
 cleanup() {
   say "cleanup"
+  a2_crash_log "$OUT/kernel_crashes.txt"
   [ -n "${NEG_PID:-}" ] && kill "$NEG_PID" 2>/dev/null
   [ -n "${PING_PID:-}" ] && kill "$PING_PID" 2>/dev/null
   $A2 stop
@@ -141,6 +142,7 @@ block() {
   [ $rc -eq 0 ] || { say "negative control ping failed (rc=$rc)"; STATUS=invalid:negctl_failed:ping; exit 3; }
   wait "$STATS_PID"
   if [ "$name" = storm ]; then
+    dead=$(a2_gnbs_alive) || { say "gNB down after the storm block: $dead"; STATUS=invalid:gnb_crashed:${dead// /,}; exit 3; }
     $A2 check > "$OUT/atk_check.txt" 2>&1 || { STATUS=invalid:attacker_not_running; exit 3; }
     $A2 logs > "$OUT/atk_tail.txt" 2>&1
     rate_ok storm | tee "$OUT/attack_rate.txt"

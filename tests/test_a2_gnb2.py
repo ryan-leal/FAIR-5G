@@ -59,6 +59,17 @@ class RenderTest(unittest.TestCase):
                                 ("ngapIp: gnb.ueransim.org", "ngapIp: gnb2.ueransim.org"),
                                 ("gtpIp: gnb.ueransim.org", "gtpIp: gnb2.ueransim.org")})
 
+    def test_amf_sack_option_only_on_request(self):
+        import os
+        self.assertNotIn("spp_sackdelay", (self.tmp / "rt" / "amf.yaml").read_text())
+        with mock.patch.dict(os.environ, {"FAIR5G_A2_AMF_SACK_MS": "10"}):
+            self.r.render_all(2, "1,2", runtime_dir=self.tmp / "rt10", compose_dir=self.tmp / "c",
+                              seed_dir=self.tmp / "s")
+        text = (self.tmp / "rt10" / "amf.yaml").read_text()
+        self.assertIn("option:\n          sctp:\n            spp_sackdelay: 10", text)
+        # only the ngap server gets it
+        self.assertEqual(text.count("spp_sackdelay"), 1)
+
 
 class ComposeOverrideTest(unittest.TestCase):
     def test_gnb2_is_off_the_access_network_and_does_not_route(self):

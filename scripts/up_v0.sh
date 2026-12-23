@@ -72,6 +72,10 @@ preclean
 
 cd "$REPO_ROOT"
 
+if [[ -n "${FAIR5G_A2_AMF_SACK_MS:-}" && ! "$FAIR5G_A2_AMF_SACK_MS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "[ERRO] FAIR5G_A2_AMF_SACK_MS deve ser um inteiro entre 1 e 500 (veio '${FAIR5G_A2_AMF_SACK_MS}')."
+  exit 1
+fi
 echo "[v0] Renderizando configs das $FAIR5G_SLICE_COUNT fatia(s)..."
 python3 "$REPO_ROOT/scripts/render_slice_configs.py" --slices "$FAIR5G_SLICE_COUNT"
 
@@ -84,11 +88,12 @@ case "${FAIR5G_A2_GNB2:-0}" in
   0) ;;
   *) echo "[ERRO] FAIR5G_A2_GNB2 deve ser 0 ou 1 (veio '${FAIR5G_A2_GNB2}')."; exit 1 ;;
 esac
-# A2 only, comparison run: the AMF's delayed-SACK timer (net.sctp.sack_timeout,
-# 200 ms by default) set at container creation; a running association keeps
-# the value it was created with. Empty = the kernel default. The override file
-# is generated here and removed on the next up without the variable, so the
-# change never outlives the run that asked for it.
+# A2 only, comparison run: the AMF's delayed-SACK time, in both places that
+# set it: Open5GS's per-socket spp_sackdelay (amf.yaml, rendered above; this is
+# the one that matters: it overrides the sysctl) and net.sctp.sack_timeout at
+# container creation. Empty = the defaults (200 ms both). The override file is
+# generated here and removed on the next up without the variable and by down,
+# so the change never outlives the run that asked for it.
 SACK_FILE=compose-files/network-slicing/docker-compose.a2-amf-sack.generated.yaml
 rm -f "$SACK_FILE"
 if [[ -n "${FAIR5G_A2_AMF_SACK_MS:-}" ]]; then

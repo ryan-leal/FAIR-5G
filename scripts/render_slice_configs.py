@@ -44,9 +44,12 @@ def render_all(count, ues_per_slice=None, runtime_dir=RUNTIME_DIR, compose_dir=C
 
     written = []
 
+    # A2 comparison only: the AMF's SCTP delayed-SACK time (FAIR5G_A2_AMF_SACK_MS,
+    # set by up_v0.sh from `up --a2-amf-sack-ms`); empty = Open5GS's default.
+    amf_sack_ms = os.getenv("FAIR5G_A2_AMF_SACK_MS", "").strip() or None
     for template_name in SHARED_TEMPLATES:
         out_name = template_name[:-3]
-        content = env.get_template(template_name).render(slices=specs)
+        content = env.get_template(template_name).render(slices=specs, amf_sack_ms=amf_sack_ms)
         out_path = runtime_dir / out_name
         out_path.write_text(content)
         written.append(out_path)

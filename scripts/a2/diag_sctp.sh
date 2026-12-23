@@ -22,6 +22,7 @@ A2="python3 $HERE/attackers.py"
 TCPDUMP_PIDS=
 cleanup() {
   say "cleanup"
+  a2_crash_log "$OUT/kernel_crashes.txt"
   for p in $TCPDUMP_PIDS; do sudo kill "$p" 2>/dev/null; done; [ -n "$TCPDUMP_PIDS" ] && sleep 1
   $A2 stop; $A2 unseed
   (cd "$REPO" && sudo ./fair5g down >"$OUT/down.log" 2>&1)
@@ -65,7 +66,9 @@ $A2 amf-counters > "$OUT/amf_storm_start.json"; date +%s.%N > "$OUT/amf_storm_st
 date +%s.%N > "$OUT/storm_start.t"
 python3 "$HERE/victim_cycles.py" --ue ue2_2 --cycles "$CYCLES" --interval 6 --out "$OUT/victim_storm.csv"
 date +%s.%N > "$OUT/storm_end.t"
-$A2 check > "$OUT/atk_check.txt" 2>&1 || { say "a generator stopped"; exit 3; }
+dead=$(a2_gnbs_alive) || { say "gNB down during the storm: $dead"; echo "gnb_crashed=$dead" >> "$OUT/meta.txt"; echo "invalid:gnb_crashed" > "$OUT/status"; exit 3; }
+$A2 check > "$OUT/atk_check.txt" 2>&1 || { say "a generator stopped"; echo "invalid:attacker_not_running" > "$OUT/status"; exit 3; }
+echo valid > "$OUT/status"
 for n in $(docker ps --filter name=^a2-atk --format '{{.Names}}'); do
   echo "== $n"; docker exec $n ip route
 done > "$OUT/atk_routes.txt" 2>&1

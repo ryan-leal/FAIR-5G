@@ -52,6 +52,10 @@ a2_check_env() {
   echo "amf_sack_timeout_ms=${v:-unknown}" >> "$meta"
   want=${A2_AMF_SACK_MS:-200}
   [ "$v" = "$want" ] || { echo "amf_sack_mismatch:${v:-unknown}"; return 1; }
+  # Open5GS's own per-socket delayed SACK (the one that matters, see amf.yaml.j2)
+  v=$(docker exec amf sh -c "grep -o 'spp_sackdelay: [0-9]*' /etc/open5gs/custom/amf.yaml" 2>/dev/null | awk '{print $2}')
+  echo "amf_spp_sackdelay_ms=${v:-default}" >> "$meta"
+  [ "${v:-}" = "${A2_AMF_SACK_MS:-}" ] || { echo "amf_spp_sackdelay_mismatch:${v:-default}"; return 1; }
   for g in $GNBS; do
     n=0
     until docker logs "$g" 2>&1 | grep -q "NG Setup procedure is successful"; do
@@ -62,5 +66,26 @@ a2_check_env() {
     echo "gnb2_unexpected"; return 1
   fi
   echo "gnbs=${GNBS// /,}" >> "$meta"
+  date -Iseconds > "$(dirname "$meta")/.a2_env_up_at"
   return 0
+}
+
+# The gNBs are still up. UERANSIM v3.2.7's nr-gnb segfaults under storms
+# (nr::gnb::RlsUdpTask::send, broadcast over its UE map; 6 times on
+# 2026-12-22): a storm through a dead gnb2 reaches nobody. Prints the dead
+# ones; returns 1 if any.
+a2_gnbs_alive() {
+  local g dead=
+  for g in $GNBS; do
+    [ "$(docker inspect -f '{{.State.Running}}' "$g" 2>/dev/null)" = true ] || dead="$dead $g"
+  done
+  [ -z "$dead" ] && return 0
+  echo "${dead# }"; return 1
+}
+
+# Kernel log lines about nr-gnb / open5gs crashes since the environment came up -> $1
+a2_crash_log() {
+  local since
+  since=$(cat "$(dirname "$1")/.a2_env_up_at" 2>/dev/null || date -Iseconds -d '-30 min')
+  sudo journalctl -k --since "$since" 2>/dev/null | grep -E "nr-gnb|open5gs|segfault|general protection" > "$1" || true
 }

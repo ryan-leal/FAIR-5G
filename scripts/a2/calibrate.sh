@@ -27,6 +27,7 @@ say() { echo "$(date -Iseconds) $*"; }
 A2="python3 $HERE/attackers.py"
 cleanup() {
   say "cleanup"
+  a2_crash_log "$OUT/kernel_crashes.txt"
   # collect before anything is removed, also after an early exit (RLF)
   for g in $GNBS; do docker exec $g cat /proc/net/snmp > "$OUT/${g}_snmp.txt" 2>&1; done
   docker logs --tail 300 amf > "$OUT/amf_log_tail.txt" 2>&1
@@ -66,6 +67,7 @@ for N in $STEPS; do
   $A2 amf-counters > "$OUT/amf_${N}_b.json"; tb=$(date +%s.%N)
   python3 "$HERE/victim_cycles.py" --ue ue2_2 --cycles 3 --interval 8 --out "$OUT/victim_${N}.csv"
   gen_ok=yes; $A2 check > "$OUT/atk_check_${N}.txt" 2>&1 || gen_ok=NO
+  dead=$(a2_gnbs_alive) || gen_ok="NO:${dead// /,}_down"
   $A2 logs > "$OUT/atk_tail_${N}.txt" 2>&1
   $A2 stop
   req=$(awk -v a="$(reqs "$OUT/amf_${N}_a.json" fivegs_amffunction_rm_reginitreq)" -v b="$(reqs "$OUT/amf_${N}_b.json" fivegs_amffunction_rm_reginitreq)" -v ta=$ta -v tb=$tb 'BEGIN{printf "%.2f", (b-a)/(tb-ta)}')
@@ -77,6 +79,7 @@ for N in $STEPS; do
   for c in ue1 ue2_1; do
     [ "$(rlf $c)" -gt 0 ] && { say "radio link failure on $c: stopping the ramp"; echo "stopped: RLF $c" >> "$OUT/ramp.txt"; exit 3; }
   done
+  case "$gen_ok" in *_down) say "gNB down ($gen_ok): stopping the ramp"; echo "stopped: $gen_ok" >> "$OUT/ramp.txt"; exit 3;; esac
   awk -v r="$req" -v n=$N -v b=$BATCH 'BEGIN{exit !(r < 0.5*n/b)}' && { say "AMF serves < 50 % of the offered rate: stopping"; echo "stopped: served < 50 %" >> "$OUT/ramp.txt"; break; }
 done
 exit 0

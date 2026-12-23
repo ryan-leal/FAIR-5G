@@ -17,6 +17,14 @@ amf:
   ngap:
     server:
       - address: amf.open5gs.org
+{% if amf_sack_ms %}
+        # A2 comparison only (up --a2-amf-sack-ms): Open5GS sets the SCTP
+        # delayed-SACK time per socket (SCTP_PEER_ADDR_PARAMS, default 200 ms),
+        # which overrides net.sctp.sack_timeout (measured 2026-12-22).
+        option:
+          sctp:
+            spp_sackdelay: {{ amf_sack_ms }}
+{% endif %}
   metrics:
     server:
       - address: amf.open5gs.org
