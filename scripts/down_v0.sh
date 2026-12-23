@@ -11,6 +11,7 @@ sudo docker rm -f $(sudo docker ps -aq --filter 'name=^mn\.') 2>/dev/null || tru
 # A2 storm generators (scripts/a2/attackers.py): they sit on fair5g-access or
 # fair5g-attack, and compose cannot remove a network with a container attached.
 sudo docker rm -f $(sudo docker ps -aq --filter 'name=^a2-atk') 2>/dev/null || true
+sudo docker rm -f $(sudo docker ps -aq --filter 'name=^a2-cpu-') 2>/dev/null || true   # A2 CPU control
 
 # cleanup do mininet
 cd "$REPO_ROOT"

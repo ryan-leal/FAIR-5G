@@ -57,7 +57,7 @@ python3 "$HERE/victim_cycles.py" --ue ue2_2 --cycles 3 --interval 8 --out "$OUT/
 printf "%-6s %-8s %-9s %-9s %-6s %s\n" N offered served succ gen_ok victim_t_reg_ms | tee "$OUT/ramp.txt"
 for N in $STEPS; do
   say "== step N=$N (offered $(awk -v n=$N -v b=$BATCH 'BEGIN{printf "%.1f", n/b}') reg/s)"
-  $A2 seed --count "$N"
+  $A2 seed --count "$N" || { say "seed failed"; exit 3; }
   $A2 start --count "$N" --batch-seconds "$BATCH" "${START_ARGS[@]}" || { say "start failed"; exit 3; }
   sleep 15
   $A2 amf-counters > "$OUT/amf_${N}_a.json"; ta=$(date +%s.%N)

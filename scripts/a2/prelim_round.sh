@@ -5,7 +5,9 @@
 #   bash scripts/a2/prelim_round.sh OUT_DIR ORDER COUNT BATCH_S [CYCLES] [INTERVAL_S]
 #
 #   OUT_DIR   e.g. ~/dev/fair5g-dev/runs/a2prelim/r001 (must not exist)
-#   ORDER     i0,storm  or  storm,i0
+#   ORDER     the blocks, comma-separated, each once: i0 (no attack), storm,
+#             cpu (the CPU control: the storm's CPU load without any
+#             registration, needs A2_CPU_PCTS); e.g. i0,storm or cpu,i0,storm
 #   COUNT     attacker UEs per batch (nr-ue -n COUNT), BATCH_S seconds per batch:
 #             offered rate = COUNT / BATCH_S registrations/s
 #   CYCLES    victim cycles per block (default 8), INTERVAL_S between starts (8)
@@ -21,7 +23,18 @@
 # + ping through the tunnel) for the whole block, CYCLES victim cycles on
 # ue2_2 (deregister, restart nr-ue, time registration and PDU session), AMF
 # counters. The storm block seeds COUNT attackers and starts them 20 s before
-# the victim cycles; after it the attackers stop and the AMF gets 30 s.
+# the victim cycles; after it the attackers stop (gracefully: they switch
+# their UEs off) and the AMF gets 30 s. The cpu block starts the burners of
+# `attackers.py burn --pcts "$A2_CPU_PCTS"` 20 s before the victim cycles and
+# removes them after, with the same 30 s. No block may start with an a2-atk*
+# or a2-cpu* container left over (leftover_containers), so the cpu block runs
+# with no attacker at all; every block records the AMF's registrations beyond
+# the victim's cycles (extra_registrations_<block> in meta.txt: information,
+# not a validity rule, since the victim's own retries count there too).
+# Every block starts with the gNBs checked, and the storm's stop is checked
+# too (a gnb2 that dies during the stop would leave the next block without
+# it). Block times: block_<name>.t; VM CPU: vmstat.txt (1 s, with
+# timestamps), summarized over the victim's window (amf_<block>_*.t).
 #
 # Generators: A2_VIA / A2_GENERATORS / A2_GEN_CPUS / A2_AMF_SACK_MS, see
 # common.sh. Default A2_VIA=gnb2: the attackers register through A2's second
@@ -31,12 +44,20 @@ set -u
 export LC_ALL=C   # mawk reads and prints numbers with the locale (pt_BR: "3,5")
 OUT=${1:?OUT_DIR}; ORDER=${2:?ORDER}; COUNT=${3:?COUNT}; BATCH=${4:?BATCH_S}
 CYCLES=${5:-8}; INTERVAL=${6:-8}
+A2_CPU_PCTS=${A2_CPU_PCTS:-}
 SETTLE=${A2_SETTLE:-60}
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=${FAIR5G_REPO:-$(cd "$HERE/../.." && pwd)}
 . "$HERE/common.sh"
 a2_check_count "$COUNT"
-case "$ORDER" in i0,storm|storm,i0) ;; *) echo "ORDER must be i0,storm or storm,i0"; exit 2;; esac
+seen=","
+for b in ${ORDER//,/ }; do
+  case "$b" in i0|storm|cpu) ;; *) echo "ORDER: unknown block $b (i0, storm, cpu)"; exit 2;; esac
+  case "$seen" in *",$b,"*) echo "ORDER: $b twice"; exit 2;; esac
+  seen="$seen$b,"
+done
+[ "$(echo "${ORDER//,/ }" | wc -w)" -ge 2 ] || { echo "ORDER needs at least two blocks"; exit 2; }
+case ",$ORDER," in *,cpu,*) [ -n "$A2_CPU_PCTS" ] || { echo "the cpu block needs A2_CPU_PCTS"; exit 2; };; esac
 [ -e "$OUT" ] && { echo "$OUT exists"; exit 2; }
 mkdir -p "$OUT"
 exec > >(tee -a "$OUT/run.log") 2>&1 </dev/null
@@ -49,8 +70,10 @@ cleanup() {
   a2_crash_log "$OUT/kernel_crashes.txt"
   [ -n "${NEG_PID:-}" ] && kill "$NEG_PID" 2>/dev/null
   [ -n "${PING_PID:-}" ] && kill "$PING_PID" 2>/dev/null
+  [ -n "${VMSTAT_PID:-}" ] && kill "$VMSTAT_PID" 2>/dev/null
   $A2 stop
   $A2 unseed
+  $A2 burn-stop
   (cd "$REPO" && sudo ./fair5g down >"$OUT/down.log" 2>&1)
   sudo chown -R "$(id -un):$(id -gn)" "$OUT"
   echo "$STATUS" > "$OUT/status"
@@ -68,10 +91,13 @@ trap 'STATUS=interrupted; exit 130' INT TERM
   # pathspec "." = scripts/a2 (git -C runs from $HERE)
   echo "a2_commit=$(git -C "$HERE" rev-parse --short HEAD) a2_dirty=$(git -C "$HERE" status --porcelain -- . | wc -l) a2_diff_sha1=$(git -C "$HERE" diff HEAD -- . | sha1sum | cut -c1-12)"
   a2_meta
-  echo "attacker_cpus=$A2_GEN_CPUS attacker_tempo_ms=$(( 1000 * BATCH * A2_GENERATORS / COUNT ))"
+  echo "attacker_cpus=$A2_GEN_CPUS attacker_tempo_ms=$(( 1000 * BATCH * A2_GENERATORS / COUNT )) teardown=dereg"
+  echo "cpu_pcts=${A2_CPU_PCTS:-none}"
 } | tee "$OUT/meta.txt"
 
 cd "$REPO" || exit 1
+vmstat -n -t 1 > "$OUT/vmstat.txt" 2>&1 &
+VMSTAT_PID=$!
 sudo ./fair5g down >/dev/null 2>&1
 say "up ${UP_ARGS[*]}"
 if ! sudo ./fair5g up "${UP_ARGS[@]}" >"$OUT/up.log" 2>&1; then
@@ -115,9 +141,27 @@ sys.exit(0 if rate >= 0.8 * offered else 1)
 PY
 }
 
+# registrations the AMF counted in a block (initial registration requests)
+reg_delta() {
+  python3 - "$OUT/amf_$1_before.json" "$OUT/amf_$1_after.json" <<'PY'
+import json, sys
+a, b = (json.load(open(f)) for f in sys.argv[1:])
+k = "fivegs_amffunction_rm_reginitreq"
+print(int(b.get(k, 0) - a.get(k, 0)))
+PY
+}
+
 block() {
-  local name=$1 dur rc
+  local name=$1 dur rc n
   say "== block $name"
+  dead=$(a2_gnbs_alive) || { say "gNB down before block $name: $dead"; STATUS=invalid:gnb_crashed:${dead// /,}; exit 3; }
+  left=$(docker ps -a --format '{{.Names}}' | grep -E '^a2-(atk|cpu)' | tr '\n' ' ')
+  [ -z "$left" ] || { say "left over before block $name: $left"; STATUS=invalid:leftover_containers; exit 3; }
+  date +%s.%N > "$OUT/block_${name}.t"
+  if [ "$name" = cpu ]; then
+    $A2 burn --pcts "$A2_CPU_PCTS" || { STATUS=invalid:cpu_control_start_failed; exit 3; }
+    sleep 20
+  fi
   if [ "$name" = storm ]; then
     $A2 seed --count "$COUNT" || { STATUS=invalid:attack_seed_failed; exit 3; }
     $A2 start --count "$COUNT" --batch-seconds "$BATCH" "${START_ARGS[@]}" || { STATUS=invalid:attack_start_failed; exit 3; }
@@ -141,13 +185,22 @@ block() {
   wait "$PING_PID"; rc=$?; PING_PID=
   [ $rc -eq 0 ] || { say "negative control ping failed (rc=$rc)"; STATUS=invalid:negctl_failed:ping; exit 3; }
   wait "$STATS_PID"
+  n=$(reg_delta "$name"); echo "extra_registrations_${name}=$((n - CYCLES))" | tee -a "$OUT/meta.txt"
+  if [ "$name" = cpu ]; then
+    n=$(docker ps --filter 'name=^a2-cpu-' --filter status=running -q | wc -l)
+    [ "$n" -eq "$(echo "${A2_CPU_PCTS//,/ }" | wc -w)" ] || { STATUS=invalid:cpu_control_not_running; exit 3; }
+    $A2 burn-stop || { STATUS=invalid:cpu_control_stop_failed; exit 3; }
+    say "CPU control stopped; cool-down 30 s (as after the storm)"; sleep 30
+  fi
   if [ "$name" = storm ]; then
     dead=$(a2_gnbs_alive) || { say "gNB down after the storm block: $dead"; STATUS=invalid:gnb_crashed:${dead// /,}; exit 3; }
     $A2 check > "$OUT/atk_check.txt" 2>&1 || { STATUS=invalid:attacker_not_running; exit 3; }
     $A2 logs > "$OUT/atk_tail.txt" 2>&1
     rate_ok storm | tee "$OUT/attack_rate.txt"
     [ "${PIPESTATUS[0]}" -eq 0 ] || { STATUS=invalid:attack_rate_shortfall; exit 3; }
-    $A2 stop
+    $A2 stop > "$OUT/atk_stop.txt" 2>&1 || { tail -5 "$OUT/atk_stop.txt"; STATUS=invalid:attack_stop_failed; exit 3; }
+    tail -4 "$OUT/atk_stop.txt"
+    dead=$(a2_gnbs_alive) || { say "gNB down after the attackers' stop: $dead"; STATUS=invalid:gnb_crashed_at_stop:${dead// /,}; exit 3; }
     # The AMF keeps the attackers' contexts (ran_ue ~COUNT) until its own
     # timers expire; an i0 block after this starts with them (ran_ue is in
     # amf_i0_before.json). Removing the subscribers at least stops re-attach.
@@ -156,7 +209,7 @@ block() {
   fi
 }
 
-for b in ${ORDER//,/ }; do block "$b"; done
+for b in ${ORDER//,/ }; do block "$b"; echo "$(date +%s.%N)" >> "$OUT/block_${b}.t"; done
 
 say "radio check"
 RLF=""

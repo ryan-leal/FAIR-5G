@@ -10,15 +10,26 @@
     python3 scripts/a2/attackers.py unseed
 
 seed/unseed   add / remove attacker subscribers in MongoDB (IMSI range
-              001019000000001.., slice 1's S-NSSAI and profile). Upserts by
+              001019000000001.., slice 1's S-NSSAI and profile). `seed --count N`
+              seeds 3N IMSIs: the three rotating sets `start --count N` uses
+              with the default teardown (N with --teardown kill9). Upserts by
               IMSI, so seeding twice is harmless; unseed removes only the reserved
               range 0010190000xxxxx (a subscriber added there by hand is overwritten
               by seed and deleted by unseed).
-start         runs GENERATORS containers `a2-atk-1`.. (the UE image), each with
-              COUNT/GENERATORS distinct IMSIs and a loop: `nr-ue -n K -t TEMPO`
-              for BATCH seconds, kill -9, again. TEMPO = BATCH/K, so each
-              generator spreads its registrations over the batch and the
-              offered rate is steady at COUNT/BATCH reg/s in total.
+start         runs GENERATORS containers `a2-atk-1`.. (the UE image, with
+              --init), each running scripts/a2/generator.sh: every BATCH
+              seconds a new `nr-ue -n K -t TEMPO` (K = COUNT/GENERATORS, TEMPO =
+              BATCH/K), so each generator spreads its registrations over the
+              batch and the offered rate is steady at COUNT/BATCH reg/s in
+              total. --teardown dereg (default, decision I of 2026-12-23): the
+              batches rotate over three IMSI sets and each batch's UEs are
+              switched off one by one during the next batch, in the order
+              they started and at the pace they registered (`nr-cli ...
+              deregister switch-off`); the AMF also sees those
+              deregistrations (so the stimulus is register + deregister, not
+              the kill9 storm of 2026-12-22). --teardown kill9: the 2026-12-22
+              loop (one set, the whole batch killed every BATCH s), which made
+              nr-gnb segfault; only to reproduce old runs.
               One generator capped at --cpus 1.0 topped out at ~33 reg/s
               (calibration of 2026-12-22): above that, use more generators.
               No PDU sessions (sessions: []): the load stays on AMF/AUSF/UDM.
@@ -28,8 +39,19 @@ start         runs GENERATORS containers `a2-atk-1`.. (the UE image), each with
               --via gnb: the prototype of 2026-12-22, on fair5g-access through
               the victim's gNB (shared RLS socket and N2 SCTP association;
               they bypass the OVS switch, M1 is not changed).
-stop          removes every a2-atk* container.
+stop          asks every dereg generator to stop (/tmp/atk_stop: the batch in
+              flight finishes and is switched off gradually), waits until they
+              all exit (at most 2 x BATCH + 30 s), then removes every a2-atk*
+              container. --force removes them at once (UEs vanish together).
 check         exit 0 when there are generators and all of them are running.
+burn          the CPU control (2026-12-23): `burn --pcts 30,30,30,35,20` runs one
+              container a2-cpu-<k> per value, each a busy loop capped at that
+              share of one CPU by CFS (--cpu-period 10 ms, so the cap applies
+              in 10 ms slices, not in 100 ms bursts), with no network and no
+              subscriber: the storm's CPU load on the VM without one
+              registration at the AMF. The values come from the storm's
+              `docker stats` (scripts/a2/cpu_profile.py).
+burn-stop     removes every a2-cpu* container.
 logs          the batch log of every generator.
 amf-counters  the AMF's Prometheus registration counters (read through the
               prometheus container), to measure the rate actually served.
@@ -41,6 +63,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -48,6 +71,10 @@ sys.path.insert(0, str(REPO_ROOT))
 from fair5gctl.core.slicing import build_slice_specs  # noqa: E402
 
 CONTAINER_PREFIX = "a2-atk"           # generators a2-atk-1, a2-atk-2, ...
+BURN_PREFIX = "a2-cpu"                # CPU control a2-cpu-1, ...
+BURN_PERIOD_US = 10000
+MAX_BURNERS = 8
+MIN_BURN_PCT = 10.0                   # 1 ms (CFS's minimum quota) per 10 ms period
 MAX_GENERATORS = 4
 # Where the generators sit and which gNB they register through. Fixed
 # addresses: below the UEs (.200+) on the access network, and above Docker's
@@ -59,8 +86,13 @@ VIA = {
 UE_IMAGE = "fair5g-ue:v3.2.7"
 IMSI_PREFIX = "00101"                 # MCC 001, MNC 01
 MSIN_BASE = 9000000000                # attacker MSINs: 9000000001, 9000000002, ...
-MAX_COUNT = 1000
-# exactly the attacker range 00101 9000000001 .. 9000001000 (MSIN 90000 + 5 digits)
+MAX_IMSIS = 1500                      # seeded attacker IMSIs at most
+SETS = {"dereg": 3, "kill9": 1}       # IMSI sets per generator, per teardown
+MAX_COUNT = {"dereg": 500, "kill9": 1000}   # `start --count`, per teardown
+MAX_UES_PER_PROCESS = 512             # nr-ue: "Number of UEs is too big" above it
+TEARDOWNS = ("dereg", "kill9")
+GENERATOR_SH = Path(__file__).resolve().parent / "generator.sh"
+# exactly the attacker range 00101 9000000001 .. 9000099999 (MSIN 90000 + 5 digits)
 UNSEED_RE = f"^{IMSI_PREFIX}90000\\d{{5}}$"
 
 
@@ -76,7 +108,7 @@ def slice1():
     return build_slice_specs(2)[0]
 
 
-def seed_js(count: int) -> str:
+def seed_js(count: int, teardown: str = "dereg") -> str:
     s = slice1()
     ambr = {"downlink": {"value": s.ambr_down_mbps, "unit": 2},
             "uplink": {"value": s.ambr_up_mbps, "unit": 2}}
@@ -93,7 +125,7 @@ def seed_js(count: int) -> str:
         "security": {"k": "0" * 32, "amf": "8000", "op": None, "opc": "0" * 32},
         "schema_version": 1, "__v": 0,
     }
-    imsis = [attacker_imsi(k) for k in range(1, count + 1)]
+    imsis = [attacker_imsi(k) for k in range(1, SETS[teardown] * count + 1)]   # every set
     return f"""
 db = db.getSiblingDB("open5gs");
 const t = {json.dumps(template)};
@@ -121,7 +153,7 @@ def mongo(js: str) -> str:
 
 
 def cmd_seed(args) -> int:
-    print(mongo(seed_js(args.count)))
+    print(mongo(seed_js(args.count, args.teardown)))
     return 0
 
 
@@ -151,13 +183,30 @@ def generator_ip(via: str, g: int) -> str:
     return f"{a}.{b}.{c}.{int(d) + g - 1}"
 
 
-def plan(count: int, generators: int, batch_seconds: int) -> list:
-    """[(generator, first attacker index, UEs, tempo ms)] for `start`."""
+def plan(count: int, generators: int, batch_seconds: int, teardown: str = "dereg") -> list:
+    """[(generator, [first attacker index of each IMSI set], UEs, tempo ms)].
+
+    dereg: generator g owns 3 x UEs consecutive attacker indices, three sets
+    (seeded by `seed --count COUNT`); kill9: one set, the 2026-12-22 layout.
+    """
+    if teardown not in TEARDOWNS:
+        raise ValueError(f"unknown teardown {teardown!r}")
     if count % generators:
         raise ValueError(f"--count {count} is not a multiple of --generators {generators}")
+    if count > MAX_COUNT[teardown]:
+        raise ValueError(f"--count {count} is above {MAX_COUNT[teardown]} with --teardown "
+                         f"{teardown} ({MAX_IMSIS} seeded IMSIs at most)")
     per = count // generators
+    if per > MAX_UES_PER_PROCESS:
+        raise ValueError(f"{per} UEs per generator: one nr-ue takes at most "
+                         f"{MAX_UES_PER_PROCESS}; use more generators")
+    if teardown == "dereg" and batch_seconds < 4:
+        raise ValueError("--teardown dereg needs --batch-seconds >= 4 (the watcher's grace "
+                         "is BATCH - 1 s, at most 10 s)")
     tempo = max(1, int(1000.0 * batch_seconds / per))
-    return [(g, 1 + (g - 1) * per, per, tempo) for g in range(1, generators + 1)]
+    n = SETS[teardown]
+    return [(g, [1 + ((g - 1) * n + k) * per for k in range(n)], per, tempo)
+            for g in range(1, generators + 1)]
 
 
 def generator_names() -> list:
@@ -210,12 +259,13 @@ integrityMaxRate:
 """
 
 
-def generator_cmd(per: int, tempo: int, batch_seconds: int) -> str:
-    loop = (f"i=0; while true; do i=$((i+1)); "
-            f"echo \"[a2] batch $i $(date -u +%FT%T.%3NZ)\" >> /tmp/atk_batches.log; "
-            f"/UERANSIM/nr-ue -c /tmp/atk.yaml -n {per} -t {tempo} -l "
-            f"> /tmp/atk_batch.log 2>&1 & p=$!; sleep {batch_seconds}; "
-            f"kill -9 $p 2>/dev/null; wait $p 2>/dev/null; done")
+def generator_cmd(per: int, tempo: int, batch_seconds: int, teardown: str = "dereg",
+                  firsts=(1,)) -> str:
+    # the script takes MSINs (IMSI = 00101 + MSIN), not attacker indices
+    args = f"{teardown} {per} {tempo} {batch_seconds} " + " ".join(
+        str(MSIN_BASE + f) for f in firsts)
+    loop = ("while [ ! -f /tmp/atk_gen.sh ]; do sleep 0.2; done; "
+            f"exec bash /tmp/atk_gen.sh {args}")
     # No default route: like the topology UEs (#34, network_mode none), the
     # generators must not reach the host's published ports or the internet
     # through a bridge gateway (fair5g-attack is internal: it has none). They
@@ -223,7 +273,7 @@ def generator_cmd(per: int, tempo: int, batch_seconds: int) -> str:
     # only to the container's own netns.
     return ("ip route del default 2>/dev/null; "
             "if ip route | grep -q '^default'; then echo 'default route left' > /tmp/atk_route_error; exit 1; fi; "
-            f"while [ ! -f /tmp/atk.yaml ]; do sleep 0.2; done; {loop}")
+            f"{loop}")
 
 
 def cmd_start(args) -> int:
@@ -231,19 +281,24 @@ def cmd_start(args) -> int:
     if left:
         raise SystemExit(f"{', '.join(left)} already exist: run `stop` first")
     try:
-        steps = plan(args.count, args.generators, args.batch_seconds)
+        steps = plan(args.count, args.generators, args.batch_seconds, args.teardown)
     except ValueError as e:
         raise SystemExit(str(e))
     ip = gnb_ip(args.via)             # before creating anything: it may raise
     network = VIA[args.via]["network"]
     created = []
     try:
-        for g, first, per, tempo in steps:
+        for g, firsts, per, tempo in steps:
+            first = firsts[0]
             name = f"{CONTAINER_PREFIX}-{g}"
-            r = sh(["docker", "create", "--name", name, "--network", network,
+            # --init: tini as PID 1 reaps the generator's double-forked nr-cli calls
+            r = sh(["docker", "create", "--name", name, "--init", "--network", network,
                     "--ip", generator_ip(args.via, g), "--cpus", str(args.cpus),
                     "--cap-add", "NET_ADMIN", "--label", f"fair5g.a2.via={args.via}",
-                    "--entrypoint", "sh", UE_IMAGE, "-c", generator_cmd(per, tempo, args.batch_seconds)])
+                    "--label", f"fair5g.a2.teardown={args.teardown}",
+                    "--label", f"fair5g.a2.batch_s={args.batch_seconds}",
+                    "--entrypoint", "sh", UE_IMAGE, "-c",
+                    generator_cmd(per, tempo, args.batch_seconds, args.teardown, firsts)])
             if r.returncode:
                 raise SystemExit(f"docker create {name} failed: {r.stderr.strip()}")
             created.append(name)
@@ -254,6 +309,10 @@ def cmd_start(args) -> int:
                 r = sh(["docker", "start", name])
                 # copy under another name and rename: the loop must never read a half-written file
                 if r.returncode == 0:
+                    r = sh(["docker", "cp", str(GENERATOR_SH), f"{name}:/tmp/atk_gen.sh.part"])
+                if r.returncode == 0:
+                    r = sh(["docker", "exec", name, "mv", "/tmp/atk_gen.sh.part", "/tmp/atk_gen.sh"])
+                if r.returncode == 0:
                     r = sh(["docker", "cp", cfg, f"{name}:/tmp/atk.yaml.part"])
                 if r.returncode == 0:
                     r = sh(["docker", "exec", name, "mv", "/tmp/atk.yaml.part", "/tmp/atk.yaml"])
@@ -261,8 +320,10 @@ def cmd_start(args) -> int:
                     raise SystemExit(f"could not start {name}: {r.stderr.strip()}")
             finally:
                 Path(cfg).unlink(missing_ok=True)
-            print(f"[a2] {name} started via {args.via} ({ip}): attackers {first}..{first + per - 1}, "
-                  f"one every {tempo} ms, batches of {args.batch_seconds} s, cpus={args.cpus}")
+            sets = " / ".join(f"{f}..{f + per - 1}" for f in firsts)
+            print(f"[a2] {name} started via {args.via} ({ip}): attackers {sets}, "
+                  f"one every {tempo} ms, batches of {args.batch_seconds} s, "
+                  f"teardown {args.teardown}, cpus={args.cpus}")
     except SystemExit:
         for name in created:          # all or nothing
             sh(["docker", "rm", "-f", name])
@@ -272,14 +333,108 @@ def cmd_start(args) -> int:
     return 0
 
 
-def cmd_stop(_args) -> int:
+def label(name: str, key: str) -> str:
+    return sh(["docker", "inspect", "-f",
+               "{{index .Config.Labels \"%s\"}}" % key, name]).stdout.strip()
+
+
+def running(name: str) -> bool:
+    return sh(["docker", "inspect", "-f", "{{.State.Running}}", name]).stdout.strip() == "true"
+
+
+def cmd_stop(args) -> int:
+    """Graceful for dereg generators: /tmp/atk_stop, wait for them to exit, then rm."""
     names = generator_names()
     if not names:
         print("[a2] no generator to remove")
+        return 0
+    graceful = [n for n in names if not args.force and running(n)
+                and label(n, "fair5g.a2.teardown") == "dereg"]
+    for n in graceful:
+        sh(["docker", "exec", n, "touch", "/tmp/atk_stop"])
+    if graceful:
+        batch = max(int(label(n, "fair5g.a2.batch_s") or 20) for n in graceful)
+        deadline = time.monotonic() + 2 * batch + 30
+        print(f"[a2] asked {len(graceful)} generator(s) to switch their UEs off "
+              f"(up to {2 * batch + 30} s)")
+        while time.monotonic() < deadline and any(running(n) for n in graceful):
+            time.sleep(1)
+        for n in graceful:
+            state = "did not exit in time: removed by force" if running(n) else "exited"
+            with tempfile.TemporaryDirectory() as tmp:
+                sh(["docker", "cp", f"{n}:/tmp/atk_batches.log", f"{tmp}/log"])
+                log = Path(f"{tmp}/log").read_text() if Path(f"{tmp}/log").exists() else ""
+            failed = sum(int(x) for x in re.findall(r"failed=(\d+)", log))
+            terms = sum(int(x) for x in re.findall(r"term=(\d+)", log))
+            held = sum(int(x) for x in re.findall(r"held=(\d+)", log))
+            print(f"===== {n} batch log\n{log}", end="")
+            print(f"[a2] {n} {state}; failed switch-offs {failed}, batches ended by "
+                  f"SIGTERM {terms}, UEs still held at a SIGTERM {held}")
+    rc = 0
     for name in names:
         r = sh(["docker", "rm", "-f", name])
         print(f"[a2] {name} removed" if r.returncode == 0 else f"[a2] {r.stderr.strip()}")
+        rc = rc or r.returncode
+    return 1 if rc else 0
+
+
+def parse_pcts(text: str) -> list:
+    """'30,30.5,20' -> [30.0, 30.5, 20.0]; each in (0, 100], at most MAX_BURNERS."""
+    try:
+        vals = [float(x) for x in text.split(",") if x.strip()]
+    except ValueError:
+        raise ValueError(f"--pcts {text!r}: comma-separated numbers expected")
+    if not vals or len(vals) > MAX_BURNERS or not all(MIN_BURN_PCT <= v <= 100 for v in vals):
+        raise ValueError(f"--pcts {text!r}: 1..{MAX_BURNERS} values, each in "
+                         f"[{MIN_BURN_PCT:g}, 100] (CFS: at least 1 ms per 10 ms period)")
+    return vals
+
+
+def burn_create_cmd(k: int, pct: float) -> list:
+    quota = int(round(BURN_PERIOD_US * pct / 100.0))
+    return ["docker", "create", "--name", f"{BURN_PREFIX}-{k}", "--init", "--network", "none",
+            "--cpu-period", str(BURN_PERIOD_US), "--cpu-quota", str(quota),
+            "--label", f"fair5g.a2.burn_pct={pct}",
+            "--entrypoint", "bash", UE_IMAGE, "-c", "while :; do :; done"]
+
+
+def burner_names() -> list:
+    out = sh(["docker", "ps", "-a", "--filter", f"name=^{BURN_PREFIX}-",
+              "--format", "{{.Names}}"]).stdout.split()
+    return sorted(n for n in out if n.startswith(BURN_PREFIX + "-"))
+
+
+def cmd_burn(args) -> int:
+    if burner_names():
+        raise SystemExit(f"{', '.join(burner_names())} already exist: run `burn-stop` first")
+    try:
+        pcts = parse_pcts(args.pcts)
+    except ValueError as e:
+        raise SystemExit(str(e))
+    try:
+        for k, pct in enumerate(pcts, start=1):
+            for cmd in (burn_create_cmd(k, pct), ["docker", "start", f"{BURN_PREFIX}-{k}"]):
+                r = sh(cmd)
+                if r.returncode:
+                    raise SystemExit(f"{' '.join(cmd[:3])} failed: {r.stderr.strip()}")
+    except SystemExit:
+        cmd_burn_stop(args)           # all or nothing
+        raise
+    print(f"[a2] CPU control: {len(pcts)} burner(s) at {', '.join(f'{p:g}' for p in pcts)} % "
+          f"of one CPU, {sum(pcts):g} % in total")
     return 0
+
+
+def cmd_burn_stop(_args) -> int:
+    names = burner_names()
+    if not names:
+        print("[a2] no burner to remove")
+    rc = 0
+    for n in names:
+        r = sh(["docker", "rm", "-f", n])
+        print(f"[a2] {n} removed" if r.returncode == 0 else f"[a2] {r.stderr.strip()}")
+        rc = rc or r.returncode
+    return 1 if rc else 0
 
 
 def cmd_check(_args) -> int:
@@ -296,7 +451,7 @@ def cmd_check(_args) -> int:
 def cmd_logs(_args) -> int:
     for n in generator_names():
         r = sh(["docker", "exec", n, "sh", "-c",
-                "cat /tmp/atk_batches.log; tail -40 /tmp/atk_batch.log"])
+                "cat /tmp/atk_batches.log; tail -20 /tmp/atk_batch*.log"])
         print(f"===== {n}\n{r.stdout}{r.stderr}")
     return 0
 
@@ -323,6 +478,10 @@ def main() -> int:
     for name in ("seed", "start"):
         sp = sub.add_parser(name)
         sp.add_argument("--count", type=int, required=True)
+        sp.add_argument("--teardown", choices=TEARDOWNS, default="dereg",
+                        help="dereg: switch each batch's UEs off one by one (default); "
+                             "kill9: kill the whole batch (2026-12-22, crashes nr-gnb); "
+                             "seed: seeds the IMSI sets that teardown needs")
         if name == "start":
             sp.add_argument("--batch-seconds", type=int, default=20,
                             help="offered rate = count / batch-seconds registrations/s")
@@ -334,17 +493,25 @@ def main() -> int:
             sp.add_argument("--via", choices=sorted(VIA), default="gnb2",
                             help="gnb2: A2's second gNB (needs `up --a2-gnb2`); gnb: the "
                                  "victim's gNB (the shared-gNB prototype)")
-    for name in ("stop", "unseed", "amf-counters", "check", "logs"):
+    sp = sub.add_parser("burn")
+    sp.add_argument("--pcts", required=True,
+                    help="comma-separated CPU shares in percent of one CPU, one burner each")
+    sub.add_parser("burn-stop")
+    sp = sub.add_parser("stop")
+    sp.add_argument("--force", action="store_true",
+                    help="remove the generators at once, without switching their UEs off")
+    for name in ("unseed", "amf-counters", "check", "logs"):
         sub.add_parser(name)
     args = p.parse_args()
-    if getattr(args, "count", 1) < 1 or getattr(args, "count", 1) > MAX_COUNT:
-        p.error(f"--count must be in 1..{MAX_COUNT}")
+    limit = MAX_COUNT[getattr(args, "teardown", "dereg")]
+    if getattr(args, "count", 1) < 1 or getattr(args, "count", 1) > limit:
+        p.error(f"--count must be in 1..{limit}")
     if getattr(args, "batch_seconds", 1) < 1:
         p.error("--batch-seconds must be >= 1")
     if not 1 <= getattr(args, "generators", 1) <= MAX_GENERATORS:
         p.error(f"--generators must be in 1..{MAX_GENERATORS}")
     return {"seed": cmd_seed, "unseed": cmd_unseed, "start": cmd_start, "stop": cmd_stop,
-            "check": cmd_check, "logs": cmd_logs,
+            "check": cmd_check, "logs": cmd_logs, "burn": cmd_burn, "burn-stop": cmd_burn_stop,
             "amf-counters": cmd_amf_counters}[args.cmd](args)
 
 

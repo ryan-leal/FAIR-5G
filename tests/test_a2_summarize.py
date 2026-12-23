@@ -148,3 +148,68 @@ class SummarizeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ThreeBlockTest(unittest.TestCase):
+    """Pilot of 2026-12-23: i0, storm and the CPU control in one round."""
+
+    setUp = SummarizeTest.setUp
+    make_round = SummarizeTest.make_round
+
+    def make3(self, name, order, regs):
+        self.make_round(name, "valid", regs)
+        d = self.dir / name
+        (d / "meta.txt").write_text(f"order={order} count=240 batch_s=12 offered_reg_s=20.00\n"
+                                    "boot_id=abcd1234 idle_ping_median_ms=1.1 cpu_pcts=30,20\n")
+        # vmstat -n -t 1 lines: busy = 100 - id (field 15); block times bracket them
+        import datetime
+        lines, t = [], 1000.0
+        for block, idle in (("i0", 90), ("storm", 40), ("cpu", 45)):
+            (d / f"block_{block}.t").write_text(f"{t - 5}\n{t + 15}\n")   # wider: ramp, stop
+            (d / f"amf_{block}_before.t").write_text(f"{t}")          # the victim's window
+            (d / f"amf_{block}_after.t").write_text(f"{t + 10}")
+            for k in range(1, 10):
+                ts = datetime.datetime.fromtimestamp(t + k).strftime("%Y-%m-%d %H:%M:%S")
+                lines.append(f" 1  0 0 1000 100 1000 0 0 0 0 100 100 5 5 {idle} 0 0 {ts}")
+            t += 20
+            (d / f"docker_stats_{block}.jsonl").write_text(
+                json.dumps({"Name": "amf", "CPUPerc": "10.0%"}) + "\n"
+                + json.dumps({"Name": "gnb2", "CPUPerc": f"{100 - idle}%"}) + "\n")
+        (d / "vmstat.txt").write_text("\n".join(lines) + "\n")
+
+    def test_cpu_block_is_summarized_with_its_pairs(self):
+        self.make3("r001", "i0,storm,cpu", {"i0": [20, 21], "storm": [40, 50], "cpu": [20, 22]})
+        self.make3("r002", "storm,cpu,i0", {"i0": [20, 22], "storm": [45, 55], "cpu": [21, 23]})
+        rows, text = sp.summarize(self.dir)
+        self.assertEqual({r["block"] for r in rows}, {"i0", "storm", "cpu"})
+        cpu = [r for r in rows if r["round"] == "r001" and r["block"] == "cpu"][0]
+        self.assertAlmostEqual(cpu["vm_busy_pct"], 55.0)
+        self.assertAlmostEqual(cpu["containers_cpu_pct"], 65.0)
+        self.assertIn("A12(storm>i0) 1.00", text)
+        self.assertIn("A12(storm>cpu) 1.00", text)
+        self.assertIn("A12(cpu>i0)", text)
+        self.assertIn("cpu", text.split("== ACROSS")[1])
+        self.assertNotIn("[WARN] r001: the CPU control", text)   # 55 vs 60 %: within 10 points
+
+    def test_cpu_control_that_misses_the_storm_load_warns(self):
+        self.make3("r001", "i0,storm,cpu", {"i0": [20], "storm": [40], "cpu": [20]})
+        vm = self.dir / "r001" / "vmstat.txt"
+        lines = vm.read_text().splitlines()
+        vm.write_text("\n".join(l.replace(" 45 0 0 ", " 80 0 0 ") for l in lines) + "\n")
+        _, text = sp.summarize(self.dir)
+        self.assertIn("[WARN] r001: the CPU control's VM busy % differs from the storm's by -40.0",
+                      text)
+
+    def test_two_block_rounds_have_no_cpu_pairs(self):
+        self.make_round("r001", "valid", {"i0": [20, 21], "storm": [40, 50]})
+        rows, text = sp.summarize(self.dir)
+        self.assertEqual({r["block"] for r in rows}, {"i0", "storm"})
+        self.assertNotIn("A12(cpu", text)
+
+    def test_different_cpu_controls_do_not_pool(self):
+        self.make3("r001", "i0,storm,cpu", {"i0": [20], "storm": [40], "cpu": [20]})
+        self.make3("r002", "storm,cpu,i0", {"i0": [20], "storm": [40], "cpu": [20]})
+        meta = self.dir / "r002" / "meta.txt"
+        meta.write_text(meta.read_text().replace("cpu_pcts=30,20", "cpu_pcts=60,20"))
+        with self.assertRaises(sp.MixedRoundsError):
+            sp.summarize(self.dir)

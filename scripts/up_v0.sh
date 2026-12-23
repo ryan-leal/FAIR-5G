@@ -19,6 +19,7 @@ preclean() {
 
   # A2 storm generators left by an interrupted script (scripts/a2/attackers.py)
   sudo docker rm -f $(sudo docker ps -aq --filter 'name=^a2-atk') 2>/dev/null || true
+  sudo docker rm -f $(sudo docker ps -aq --filter 'name=^a2-cpu-') 2>/dev/null || true   # A2 CPU control
 
   # remove veth caso tenha ficado
   sudo ip link delete veth-sdn 2>/dev/null || true

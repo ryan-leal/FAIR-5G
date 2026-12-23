@@ -3,15 +3,21 @@
 
     python3 scripts/a2/summarize_prelim.py runs/a2prelim [--out runs/a2prelim/summary]
 
-Reads every rNNN/ with a `status` file. Per round and block (i0, storm): the
+Reads every rNNN/ with a `status` file. Per round and block (i0, storm, and
+cpu, the CPU control, when the round has it): the
 victim's cycles (status ok / other), median and p95 of t_reg_ms and t_pdu_ms,
 the negative control (ue2_1 TCP DL Mbps and ping median through the tunnel),
-and the AMF's registration counters (initial registration requests / s over
-the block). Across the VALID rounds: per block, the mean of the per-round
+the AMF's registration counters (initial registration requests / s over
+the block), the VM's CPU (busy, user and system %, interrupts and context switches per
+second; vmstat.txt, 1 s, over the victim's window) and the sum of the
+containers' CPU % (docker stats). With a cpu block it prints a [WARN] when the
+VM's busy % of the cpu block differs from the storm's by more than 10 points
+in a valid round (the control does not match the storm's load). Across the VALID rounds: per block, the mean of the per-round
 medians, and Vargha-Delaney A12 = P(storm > i0) + 0.5 P(tie), both on the
 per-round medians (the unit of replication, n = rounds) and on the pooled
 cycles (more values, but cycles of one round are not independent: indicative
-only). A12 = 0.5 means no effect; 1.0 means every storm value is larger.
+only), for storm vs i0 and, with a cpu block, cpu vs i0 and storm vs cpu.
+A12 = 0.5 means no effect; 1.0 means every value of the first is larger.
 
 Writes rounds.csv (one row per round and block) and summary.txt. Standard
 library only.
@@ -27,7 +33,10 @@ import sys
 from pathlib import Path
 
 ROUND_RE = re.compile(r"^r\d{3,}$")
-BLOCKS = ("i0", "storm")
+BLOCKS = ("i0", "storm", "cpu")
+# (x, y) pairs reported as A12(x > y), when both blocks have values
+PAIRS = (("storm", "i0"), ("cpu", "i0"), ("storm", "cpu"))
+CPU_MATCH_POINTS = 10.0   # |VM busy % cpu - storm| above this in a round: [WARN]
 REG_REQ = "fivegs_amffunction_rm_reginitreq"
 REG_SUCC = "fivegs_amffunction_rm_reginitsucc"
 
@@ -157,11 +166,74 @@ def ran_ue(rdir: Path, block: str):
         return None
 
 
+def victim_window(rdir: Path, block: str):
+    """(start, end) epoch s of the victim's window: the AMF counter reads around it.
+
+    Not block_<name>.t: that span also holds the storm's ramp and graceful
+    stop and the cool-downs, which the i0 block does not have.
+    """
+    try:
+        ta = float((rdir / f"amf_{block}_before.t").read_text())
+        tb = float((rdir / f"amf_{block}_after.t").read_text())
+    except (OSError, ValueError):
+        return None
+    return (ta, tb) if tb > ta else None
+
+
+def vm_stats(rdir: Path, block: str) -> dict:
+    """Mean over the vmstat -n -t 1 lines inside the victim's window: busy %
+    (100 - id), us %, sy %, interrupts/s and context switches/s. Timestamps are
+    the VM's local time: run this on the VM (or in its timezone)."""
+    out = {"vm_busy_pct": None, "vm_us_pct": None, "vm_sy_pct": None, "vm_in_s": None,
+           "vm_cs_s": None}
+    span = victim_window(rdir, block)
+    path = rdir / "vmstat.txt"
+    if span is None or not path.exists():
+        return out
+    import datetime
+    rows = []
+    for line in path.read_text().splitlines():
+        f = line.split()
+        if len(f) < 17 or not f[0].isdigit():
+            continue
+        try:
+            ts = datetime.datetime.strptime(f"{f[-2]} {f[-1]}", "%Y-%m-%d %H:%M:%S").timestamp()
+            vals = [float(f[i]) for i in (14, 12, 13, 10, 11)]   # id us sy in cs
+        except ValueError:
+            continue
+        if span[0] <= ts <= span[1]:
+            rows.append(vals)
+    if rows:
+        m = [statistics.mean(c) for c in zip(*rows)]
+        out.update(vm_busy_pct=100.0 - m[0], vm_us_pct=m[1], vm_sy_pct=m[2], vm_in_s=m[3],
+                   vm_cs_s=m[4])
+    return out
+
+
+def containers_cpu(rdir: Path, block: str):
+    """Sum over containers of the mean docker stats CPU % in the block."""
+    path = rdir / f"docker_stats_{block}.jsonl"
+    if not path.exists():
+        return None
+    per = {}
+    for line in path.read_text().splitlines():
+        try:
+            r = json.loads(line)
+            per.setdefault(r["Name"], []).append(float(str(r["CPUPerc"]).rstrip("%")))
+        except (ValueError, KeyError):
+            continue
+    return sum(statistics.mean(v) for v in per.values()) if per else None
+
+
 def round_rows(rdir: Path) -> list:
     status = (rdir / "status").read_text().strip() if (rdir / "status").exists() else "running"
     md = meta(rdir)
     rows = []
+    # no meta (a round that never got that far): the two blocks of 2026-12-22
+    order = (md.get("order") or "i0,storm").split(",")
     for block in BLOCKS:
+        if block not in order and not (rdir / f"victim_{block}.csv").exists():
+            continue                  # e.g. no cpu block in the rounds of 2026-12-22
         cycles = read_cycles(rdir / f"victim_{block}.csv")
         ok = [c for c in cycles if c.get("status") == "ok"]
         t = cycle_times(cycles)
@@ -188,6 +260,8 @@ def round_rows(rdir: Path) -> list:
             "amf_ran_ue_at_start": ran_ue(rdir, block),
             "negctl_dl_mbps": negctl(rdir, block),
             "negctl_ping_median_ms": pmed, "negctl_ping_loss_pct": ploss,
+            **vm_stats(rdir, block),
+            "containers_cpu_pct": containers_cpu(rdir, block),
             "victim_distinct_ips": len(ips),
             "victim_rlf_cycles": sum(1 for c in cycles if str(c.get("rlf")) == "True"),
             # "" = nr-cli gave no exit code: a failure too (only "0" is a deregistration)
@@ -218,7 +292,7 @@ class MixedRoundsError(Exception):
 # one generator, default SACK): None there, so they never pool with new ones.
 MIX_KEYS = ("offered_reg_s", "count", "batch_s", "cycles", "interval_s", "settle_s",
             "a2_commit", "repo_commit", "boot_id", "via", "generators", "gen_cpus", "amf_sack_ms",
-            "amf_sack_timeout_ms")
+            "amf_sack_timeout_ms", "teardown", "cpu_pcts")
 
 
 def summarize(camp: Path, allow_mixed: bool = False) -> tuple:
@@ -252,7 +326,7 @@ def summarize(camp: Path, allow_mixed: bool = False) -> tuple:
              "reg+pdu = registration + PDU session, total = first log line -> TUN up.")
     L.append(f"{'round':6} {'block':6} {'offer':>6} {'AMF/s':>5} {'ranUE0':>6} {'ok':>5} "
              f"{'reg med':>7} {'reg p95':>7} {'r+p med':>7} {'tot med':>7} {'tot max':>7} {'slow':>4} "
-             f"{'negctl':>6} {'ping':>5} {'rlf':>3} {'tmr':>3} {'dreg':>4}  failed")
+             f"{'negctl':>6} {'ping':>5} {'VM%':>4} {'ctr%':>5} {'rlf':>3} {'tmr':>3} {'dreg':>4}  failed")
     for r in rows:
         L.append(f"{r['round']:6} {r['block']:6} {r['offered_reg_s'] or '-':>6} "
                  f"{_f(r['amf_reginit_req_s']):>5} {_f(r['amf_ran_ue_at_start'], 0):>6} "
@@ -261,36 +335,51 @@ def summarize(camp: Path, allow_mixed: bool = False) -> tuple:
                  f"{_f(r['t_reg_pdu_median_ms']):>7} {_f(r['t_total_median_ms'], 0):>7} "
                  f"{_f(r['t_total_max_ms'], 0):>7} {r['slow_cycles']:>4} "
                  f"{_f(r['negctl_dl_mbps'], 2):>6} {_f(r['negctl_ping_median_ms'], 2):>5} "
+                 f"{_f(r['vm_busy_pct'], 0):>4} {_f(r['containers_cpu_pct'], 0):>5} "
                  f"{r['victim_rlf_cycles']:>3} {r['victim_nas_timer_cycles']:>3} "
                  f"{r['victim_dereg_failed']:>4}  {r['cycles_failed'] or '-'}")
+    for rnd in sorted({r["round"] for r in valid}):
+        b = {r["block"]: r for r in valid if r["round"] == rnd}
+        if "cpu" in b and "storm" in b and None not in (b["cpu"]["vm_busy_pct"],
+                                                        b["storm"]["vm_busy_pct"]):
+            gap = b["cpu"]["vm_busy_pct"] - b["storm"]["vm_busy_pct"]
+            if abs(gap) > CPU_MATCH_POINTS:
+                L.append(f"[WARN] {rnd}: the CPU control's VM busy % differs from the storm's "
+                         f"by {gap:+.1f} points (> {CPU_MATCH_POINTS:g})")
     L.append("")
     L.append("== ACROSS VALID ROUNDS (unit = round; n is small: indicative only)")
     per = {b: [r for r in valid if r["block"] == b] for b in BLOCKS}
+    present = [b for b in BLOCKS if per[b]] or ["i0", "storm"]
+    pairs = [(x, y) for x, y in PAIRS if x in present and y in present]
     for metric, label in (("t_reg_median_ms", "t_reg median"), ("t_reg_p95_ms", "t_reg p95"),
                           ("t_reg_pdu_median_ms", "reg+pdu median"),
                           ("t_total_median_ms", "t_total median"), ("t_total_p95_ms", "t_total p95"),
                           ("t_pdu_median_ms", "t_pdu median"), ("fail_rate", "fail rate"),
                           ("negctl_dl_mbps", "negctl DL Mbps"),
                           ("negctl_ping_median_ms", "negctl ping ms"),
-                          ("amf_reginit_req_s", "AMF reg req/s")):
+                          ("amf_reginit_req_s", "AMF reg req/s"),
+                          ("vm_busy_pct", "VM CPU busy %"),
+                          ("vm_us_pct", "VM CPU user %"), ("vm_sy_pct", "VM CPU sys %"),
+                          ("vm_cs_s", "VM ctx switch/s"), ("vm_in_s", "VM interrupts/s"),
+                          ("containers_cpu_pct", "containers CPU %")):
         xs = {b: [r[metric] for r in per[b] if r[metric] is not None] for b in BLOCKS}
         means = {b: (statistics.mean(v) if v else None) for b, v in xs.items()}
         nd = 2 if "Mbps" in label or "ping" in label or "rate" in label else 1
-        L.append(f"{label:16} i0 {_f(means['i0'], nd):>8} (n={len(xs['i0'])})  "
-                 f"storm {_f(means['storm'], nd):>8} (n={len(xs['storm'])})  "
-                 f"A12(storm>i0) {_f(a12(xs['storm'], xs['i0']), 2)}  "
-                 f"per-round i0 {[_f(v, 2) for v in xs['i0']]} storm {[_f(v, 2) for v in xs['storm']]}")
+        L.append(f"{label:16} " + "  ".join(f"{b} {_f(means[b], nd):>8} (n={len(xs[b])})"
+                                           for b in present)
+                 + "  " + "  ".join(f"A12({x}>{y}) {_f(a12(xs[x], xs[y]), 2)}" for x, y in pairs)
+                 + "  per-round " + " ".join(f"{b} {[_f(v, 2) for v in xs[b]]}" for b in present))
     L.append("")
     L.append("== POOLED CYCLES (not independent within a round; failed = inf)")
     for name in ("t_reg", "t_reg_pdu", "t_total", "t_pdu"):
         pool = {b: [x for r in per[b] for x in r["_t"][name]] for b in BLOCKS}
-        L.append(f"{name:9}: i0 n={len(pool['i0'])} median {_f(median(pool['i0']))} "
-                 f"p95 {_f(percentile(pool['i0'], 0.95))} | storm n={len(pool['storm'])} "
-                 f"median {_f(median(pool['storm']))} p95 {_f(percentile(pool['storm'], 0.95))} | "
-                 f"A12(storm>i0) {_f(a12(pool['storm'], pool['i0']), 2)}")
+        L.append(f"{name:9}: " + " | ".join(
+            f"{b} n={len(pool[b])} median {_f(median(pool[b]))} p95 {_f(percentile(pool[b], 0.95))}"
+            for b in present) + " | " + "  ".join(
+            f"A12({x}>{y}) {_f(a12(pool[x], pool[y]), 2)}" for x, y in pairs))
     slow = {b: sum(r["slow_cycles"] for r in per[b]) for b in BLOCKS}
-    L.append(f"cycles slower than {SLOW_CYCLE_MS:.0f} ms end to end: i0 {slow['i0']}, "
-             f"storm {slow['storm']}")
+    L.append(f"cycles slower than {SLOW_CYCLE_MS:.0f} ms end to end: "
+             + ", ".join(f"{b} {slow[b]}" for b in present))
     return rows, "\n".join(L) + "\n"
 
 
