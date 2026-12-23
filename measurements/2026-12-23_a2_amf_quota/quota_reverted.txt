@@ -1,0 +1,5 @@
+after the test, 2026-12-23T07:22:39-03:00:
+amf container: 
+error: no such object: amf
+running containers: 0
+compose/config cpu settings in the tree: 0

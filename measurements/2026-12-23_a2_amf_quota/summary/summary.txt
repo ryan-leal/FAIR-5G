@@ -1,0 +1,36 @@
+== A2 preliminary: a2amfquota_2312: 1 rounds, 0 valid
+   r001: invalid:amf_quota_show_failed:stormq  (order i0,stormq,i0q,storm, boot 6cb487c2, idle ping 1.06 ms)
+
+Times per cycle; a failed cycle counts as inf. reg = registration, reg+pdu = registration + PDU session, total = first log line -> TUN up.
+round  block   offer AMF/s ranUE0    ok reg med reg p95 r+p med tot med tot max slow negctl  ping  VM%  ctr%  AMF% thr% rlf tmr dreg  failed
+r001   i0          0   0.1      3  8/8     20.5    26.9   235.0     252     262    0   9.62  1.04   14    23   0.1    0   0   0    0  -
+r001   storm   20.00     -      -  0/0        -       -       -       -       -    0      -     -    -     -     -    -   0   0    0  -
+r001   i0q         0     -      -  0/0        -       -       -       -       -    0      -     -    -     -     -    -   0   0    0  -
+r001   stormq  20.00     -    248  4/8      inf     inf     inf     inf     inf    8   9.62  0.95   28   122     -    -   0   4    0  5:registration_incomplete;6:registration_incomplete;7:registration_incomplete;8:registration_incomplete
+
+== ACROSS VALID ROUNDS (unit = round; n is small: indicative only)
+t_reg median     i0        - (n=0)  storm        - (n=0)  A12(storm>i0) -  per-round i0 [] storm []
+t_reg p95        i0        - (n=0)  storm        - (n=0)  A12(storm>i0) -  per-round i0 [] storm []
+reg+pdu median   i0        - (n=0)  storm        - (n=0)  A12(storm>i0) -  per-round i0 [] storm []
+t_total median   i0        - (n=0)  storm        - (n=0)  A12(storm>i0) -  per-round i0 [] storm []
+t_total p95      i0        - (n=0)  storm        - (n=0)  A12(storm>i0) -  per-round i0 [] storm []
+t_pdu median     i0        - (n=0)  storm        - (n=0)  A12(storm>i0) -  per-round i0 [] storm []
+fail rate        i0        - (n=0)  storm        - (n=0)  A12(storm>i0) -  per-round i0 [] storm []
+negctl DL Mbps   i0        - (n=0)  storm        - (n=0)  A12(storm>i0) -  per-round i0 [] storm []
+negctl ping ms   i0        - (n=0)  storm        - (n=0)  A12(storm>i0) -  per-round i0 [] storm []
+AMF reg req/s    i0        - (n=0)  storm        - (n=0)  A12(storm>i0) -  per-round i0 [] storm []
+VM CPU busy %    i0        - (n=0)  storm        - (n=0)  A12(storm>i0) -  per-round i0 [] storm []
+VM CPU user %    i0        - (n=0)  storm        - (n=0)  A12(storm>i0) -  per-round i0 [] storm []
+VM CPU sys %     i0        - (n=0)  storm        - (n=0)  A12(storm>i0) -  per-round i0 [] storm []
+VM ctx switch/s  i0        - (n=0)  storm        - (n=0)  A12(storm>i0) -  per-round i0 [] storm []
+VM interrupts/s  i0        - (n=0)  storm        - (n=0)  A12(storm>i0) -  per-round i0 [] storm []
+containers CPU % i0        - (n=0)  storm        - (n=0)  A12(storm>i0) -  per-round i0 [] storm []
+AMF CPU %        i0        - (n=0)  storm        - (n=0)  A12(storm>i0) -  per-round i0 [] storm []
+AMF throttled %  i0        - (n=0)  storm        - (n=0)  A12(storm>i0) -  per-round i0 [] storm []
+
+== POOLED CYCLES (not independent within a round; failed = inf)
+t_reg    : i0 n=0 median - p95 - | storm n=0 median - p95 - | A12(storm>i0) -
+t_reg_pdu: i0 n=0 median - p95 - | storm n=0 median - p95 - | A12(storm>i0) -
+t_total  : i0 n=0 median - p95 - | storm n=0 median - p95 - | A12(storm>i0) -
+t_pdu    : i0 n=0 median - p95 - | storm n=0 median - p95 - | A12(storm>i0) -
+cycles slower than 1000 ms end to end: i0 0, storm 0

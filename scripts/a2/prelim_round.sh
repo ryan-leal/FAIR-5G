@@ -109,6 +109,13 @@ cleanup() {
   [ -n "${NEG_PID:-}" ] && kill "$NEG_PID" 2>/dev/null
   [ -n "${PING_PID:-}" ] && kill "$PING_PID" 2>/dev/null
   [ -n "${VMSTAT_PID:-}" ] && kill "$VMSTAT_PID" 2>/dev/null
+  [ -n "${STATS_PID:-}" ] && kill "$STATS_PID" 2>/dev/null
+  # before anything is removed (down deletes the containers and their logs),
+  # also after an early exit: a dead AMF's abort message is only here
+  docker inspect -f '{{.Name}} running={{.State.Running}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} finished={{.State.FinishedAt}}' \
+    amf $GNBS > "$OUT/core_state_cleanup.txt" 2>&1
+  docker logs --timestamps --tail 20000 amf > "$OUT/amf_log_cleanup.txt" 2>&1
+  for g in $GNBS; do docker logs --timestamps --tail 300 "$g" > "$OUT/${g}_log_cleanup.txt" 2>&1; done
   $A2 stop
   $A2 unseed
   $A2 burn-stop
@@ -236,9 +243,16 @@ block() {
   PING_PID=$!
   ( for _ in 1 2 3; do sleep 15; docker stats --no-stream --format '{{json .}}'; done ) \
     > "$OUT/docker_stats_${name}.jsonl" 2>&1 &
-  local STATS_PID=$!
+  STATS_PID=$!
   python3 "$HERE/victim_cycles.py" --ue ue2_2 --cycles "$CYCLES" --interval "$INTERVAL" \
     --out "$OUT/victim_${name}.csv"
+  # a gNB or the AMF that died during the cycles (2026-12-23: gnb2 crashed and
+  # the capped AMF aborted 0.4 s later) makes the block, and the round, invalid
+  local why= gok=0
+  dead=$(a2_gnbs_alive) || gok=1
+  [ $gok -eq 0 ] || why="gnb_crashed:${dead// /,}"
+  [ "$(docker inspect -f '{{.State.Running}}' amf 2>/dev/null)" = true ] || why="${why:+$why;}amf_down"
+  [ -z "$why" ] || { say "after the victim cycles of $name: $why"; STATUS=invalid:$why; exit 3; }
   $A2 amf-counters > "$OUT/amf_${name}_after.json"; date +%s.%N > "$OUT/amf_${name}_after.t"
   python3 "$HERE/cgroup_cpu.py" snapshot > "$OUT/cg_${name}_after.json"
   if ! cm=$($A2 amf-quota --show 2>&1); then
@@ -260,7 +274,7 @@ block() {
   [ $rc -eq 0 ] || { say "negative control iperf3 failed (rc=$rc)"; STATUS=invalid:negctl_failed:iperf3; exit 3; }
   wait "$PING_PID"; rc=$?; PING_PID=
   [ $rc -eq 0 ] || { say "negative control ping failed (rc=$rc)"; STATUS=invalid:negctl_failed:ping; exit 3; }
-  wait "$STATS_PID"
+  wait "$STATS_PID"; STATS_PID=
   n=$(reg_delta "$name"); echo "extra_registrations_${name}=$((n - CYCLES))" | tee -a "$OUT/meta.txt"
   if [ "$base" = cpu ]; then
     n=$(docker ps --filter 'name=^a2-cpu-' --filter status=running -q | wc -l)

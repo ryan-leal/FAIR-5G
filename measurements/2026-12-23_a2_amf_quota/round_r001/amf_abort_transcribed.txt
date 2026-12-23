@@ -1,0 +1,22 @@
+# a2amfquota_2312/r001, block stormq (AMF capped at 6 % of one CPU per 100 ms, 20 reg/s offered).
+# TRANSCRIBED from `docker logs amf` and `docker inspect amf`, read live at 07:18–07:19 (-03)
+# before the round's `down` removed the container; the round itself did not save the AMF's log
+# (fixed afterwards: cleanup now saves it). Colour codes removed. Lines elided are marked "...".
+docker inspect amf: Exited (134), OOMKilled=false, FinishedAt=2026-12-23T10:16:29.650396113Z
+kernel (short-unix): 1798020989.125312 (= 10:16:29.125Z) nr-gnb[2589082]: segfault ... ip ...daec in nr-gnb[...] (offset 0x3faec)
+gnb2 last lines (docker logs --timestamps):
+2026-12-23T10:16:29.056Z [ngap] Initial Context Setup Request received
+2026-12-23T10:16:29.058Z [ngap] UE Context Release Command received
+2026-12-23T10:16:29.064Z [rrc] RRC Setup for UE[961]
+2026-12-23T10:16:29.109Z [rrc] UE[962] new signal detected
+amf:
+12/23 10:16:29.545: [amf] INFO: [Removed] Number of gNB-UEs is now 12 (../src/amf/context.c:2792)
+...  (down to 3)
+12/23 10:16:29.545: [amf] INFO: [Removed] Number of gNBs is now 1 (../src/amf/context.c:1301)
+12/23 10:16:29.545: [amf] ERROR: [imsi-001019000000471] NG context has already been removed (../src/amf/nas-path.c:87)
+12/23 10:16:29.545: [gmm] ERROR: gmm_state_initial_context_setup: Expectation `r == OGS_OK' failed. (../src/amf/gmm-sm.c:2605)
+12/23 10:16:29.545: [amf] ERROR: [imsi-001019000000047] NG context has already been removed (../src/amf/nas-path.c:558)
+12/23 10:16:29.545: [gmm] ERROR: gmm_state_security_mode: Expectation `r == OGS_OK' failed. (../src/amf/gmm-sm.c:2095)
+12/23 10:16:29.545: [amf] FATAL: amf_npcf_am_policy_control_build_create: Assertion `ran_ue_find_by_id(amf_ue->ran_ue_id)' failed. (../src/amf/npcf-build.c:41)
+12/23 10:16:29.546: [core] FATAL: backtrace() returned 13 addresses (../lib/core/ogs-abort.c:37)
+/usr/local/bin/entrypoint.sh: line 10:     7 Aborted                 (core dumped) open5gs-amfd "${@}"
