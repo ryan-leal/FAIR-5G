@@ -1,0 +1,1 @@
+2026-12-23T06:51:45-0300 fair5g-virtual-machine kernel: nr-gnb[2237987]: segfault at 7faa4edb126a ip 0000568f07535aec sp 00007faddc406d20 error 4 in nr-gnb[568f074f6000+1b6000] likely on CPU 2 (core 0, socket 4)

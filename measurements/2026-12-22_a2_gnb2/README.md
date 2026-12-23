@@ -173,8 +173,15 @@ disassembly at the crashing instruction.
   10 of the 12 storms at ≥ 40.
 - In `a2calib2_g3_n480a` and `a2calib2_g3_n720a` the crash came at the last
   kill, after the window: the served rate is valid, but `kernel_crashes.txt`
-  of those steps is empty (written before the crash). Take this file as the
-  reference.
+  of those steps is empty. **Correction 2026-12-23:** not "written before the
+  crash": every `kernel_crashes.txt` written by `a2_crash_log`
+  (prelim_round.sh, calibrate.sh, diag_sctp.sh) up to b68728d is empty,
+  because journalctl rejected the ISO date it was given. Those files carry no
+  information; the crash verdicts come from the docker state check
+  (`gnb_crashed`), and storm_test.sh's own crash files are correct. The
+  kernel lines of every nr-gnb crash since 2026-12-22 are in
+  `../2026-12-23_a2_amf_quota/kernel_nr-gnb_since_2212.txt`. Take this file
+  as the reference.
 - `open5gs-udmd` / `open5gs-smfd` "general protection fault" lines happen at
   `down` (shutdown), never during a measurement.
 - With the shared gNB (prototype), the same crash takes down the cell of

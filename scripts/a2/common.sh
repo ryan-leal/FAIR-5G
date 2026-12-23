@@ -84,8 +84,22 @@ a2_gnbs_alive() {
 }
 
 # Kernel log lines about nr-gnb / open5gs crashes since the environment came up -> $1
+# (journalctl does not parse ISO 8601 with "T" and an offset: "Failed to parse
+# timestamp", nothing written. Until 2026-12-23 every kernel_crashes.txt of
+# prelim_round/calibrate/diag_sctp was empty for that reason.) Writes a line
+# "journalctl failed" instead of an empty file when the query itself fails.
+# The first line says where the window starts; "(fallback)" = no readable
+# .a2_env_up_at, so the last 30 min (may include a previous environment).
 a2_crash_log() {
-  local since
-  since=$(cat "$(dirname "$1")/.a2_env_up_at" 2>/dev/null || date -Iseconds -d '-30 min')
-  sudo journalctl -k --since "$since" 2>/dev/null | grep -E "nr-gnb|open5gs|segfault|general protection" > "$1" || true
+  local up since how= lines
+  up=$(cat "$(dirname "$1")/.a2_env_up_at" 2>/dev/null)
+  # UTC with the zone written out: no dependence on the TZ sudo passes on
+  since=$(date -u -d "$up" '+%F %T UTC' 2>/dev/null)
+  [ -n "$up" ] && [ -n "$since" ] || { since=$(date -u -d '30 min ago' '+%F %T UTC'); how=" (fallback)"; }
+  if ! lines=$(sudo journalctl -k --since "$since" -o short-iso 2>&1); then
+    echo "# journalctl failed (--since $since$how): $lines" > "$1"; return 0
+  fi
+  { echo "# since $since$how"
+    echo "$lines" | grep -E "nr-gnb|open5gs|segfault|general protection"; } > "$1"
+  return 0
 }
