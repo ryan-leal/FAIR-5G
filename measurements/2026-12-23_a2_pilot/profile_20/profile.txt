@@ -1,0 +1,11 @@
+a2-atk-2                   59.0 %
+a2-atk-1                   58.8 %
+gnb2                       16.1 %
+db                          8.5 %
+amf                         8.0 %
+udm                         6.2 %
+udr                         4.5 %
+ausf                        2.9 %
+pcf                         2.0 %
+total 166.0 % of one CPU
+pcts=59,58.8,32.1,16.1

@@ -1,0 +1,4 @@
+amf_sack_timeout_ms=200
+amf_spp_sackdelay_ms=default
+gnbs=gnb,gnb2
+dead_after_storm=gnb2 dead_after_stop=gnb2

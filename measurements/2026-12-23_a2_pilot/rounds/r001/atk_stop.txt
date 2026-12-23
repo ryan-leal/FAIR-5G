@@ -1,0 +1,81 @@
+[a2] asked 2 generator(s) to switch their UEs off (up to 54 s)
+===== a2-atk-1 batch log
+[a2] batch 1 2026-12-23T05:34:17.624Z set=9000000001
+[a2] batch 2 2026-12-23T05:34:29.639Z set=9000000121
+[a2] teardown 9000000001 start 2026-12-23T05:34:29.821Z ues_in_log=120
+[a2] teardown 9000000001 sent 2026-12-23T05:34:41.823Z
+[a2] batch 3 2026-12-23T05:34:41.825Z set=9000000241
+[a2] teardown 9000000121 start 2026-12-23T05:34:41.985Z ues_in_log=120
+[a2] teardown 9000000001 end 2026-12-23T05:34:52.124Z failed=0 term=1 held=2
+[a2] teardown 9000000121 sent 2026-12-23T05:34:53.988Z
+[a2] batch 4 2026-12-23T05:34:53.990Z set=9000000001
+[a2] teardown 9000000241 start 2026-12-23T05:34:54.184Z ues_in_log=120
+[a2] teardown 9000000121 end 2026-12-23T05:35:04.239Z failed=0 term=1 held=1
+[a2] teardown 9000000241 sent 2026-12-23T05:35:06.187Z
+[a2] batch 5 2026-12-23T05:35:06.191Z set=9000000121
+[a2] teardown 9000000001 start 2026-12-23T05:35:06.346Z ues_in_log=120
+[a2] teardown 9000000241 end 2026-12-23T05:35:16.451Z failed=0 term=1 held=3
+[a2] teardown 9000000001 sent 2026-12-23T05:35:18.351Z
+[a2] batch 6 2026-12-23T05:35:18.353Z set=9000000241
+[a2] teardown 9000000121 start 2026-12-23T05:35:18.504Z ues_in_log=120
+[a2] teardown 9000000001 end 2026-12-23T05:35:28.600Z failed=0 term=1 held=1
+[a2] teardown 9000000121 sent 2026-12-23T05:35:30.508Z
+[a2] batch 7 2026-12-23T05:35:30.511Z set=9000000001
+[a2] teardown 9000000241 start 2026-12-23T05:35:30.669Z ues_in_log=120
+[a2] teardown 9000000121 end 2026-12-23T05:35:31.213Z failed=0 term=0 held=0
+[a2] teardown 9000000241 sent 2026-12-23T05:35:42.671Z
+[a2] batch 8 2026-12-23T05:35:42.673Z set=9000000121
+[a2] teardown 9000000001 start 2026-12-23T05:35:42.847Z ues_in_log=120
+[a2] teardown 9000000241 end 2026-12-23T05:35:52.915Z failed=0 term=1 held=1
+[a2] teardown 9000000001 sent 2026-12-23T05:35:54.850Z
+[a2] batch 9 2026-12-23T05:35:54.853Z set=9000000241
+[a2] teardown 9000000121 start 2026-12-23T05:35:55.148Z ues_in_log=120
+[a2] teardown 9000000001 end 2026-12-23T05:36:05.093Z failed=0 term=1 held=1
+[a2] teardown 9000000121 sent 2026-12-23T05:36:07.152Z
+[a2] teardown 9000000241 start 2026-12-23T05:36:07.266Z ues_in_log=120
+[a2] teardown 9000000121 end 2026-12-23T05:36:07.858Z failed=0 term=0 held=0
+[a2] teardown 9000000241 sent 2026-12-23T05:36:19.269Z
+[a2] teardown 9000000241 end 2026-12-23T05:36:29.512Z failed=0 term=1 held=3
+[a2] stopped 2026-12-23T05:36:29.516Z
+[a2] a2-atk-1 exited; failed switch-offs 0, batches ended by SIGTERM 7, UEs still held at a SIGTERM 12
+===== a2-atk-2 batch log
+[a2] batch 1 2026-12-23T05:34:18.104Z set=9000000361
+[a2] batch 2 2026-12-23T05:34:30.110Z set=9000000481
+[a2] teardown 9000000361 start 2026-12-23T05:34:30.252Z ues_in_log=120
+[a2] teardown 9000000361 sent 2026-12-23T05:34:42.256Z
+[a2] batch 3 2026-12-23T05:34:42.258Z set=9000000601
+[a2] teardown 9000000481 start 2026-12-23T05:34:42.410Z ues_in_log=120
+[a2] teardown 9000000361 end 2026-12-23T05:34:52.526Z failed=0 term=1 held=1
+[a2] teardown 9000000481 sent 2026-12-23T05:34:54.431Z
+[a2] batch 4 2026-12-23T05:34:54.438Z set=9000000361
+[a2] teardown 9000000601 start 2026-12-23T05:34:54.640Z ues_in_log=120
+[a2] teardown 9000000481 end 2026-12-23T05:35:04.695Z failed=0 term=1 held=4
+[a2] teardown 9000000601 sent 2026-12-23T05:35:06.643Z
+[a2] batch 5 2026-12-23T05:35:06.645Z set=9000000481
+[a2] teardown 9000000361 start 2026-12-23T05:35:06.792Z ues_in_log=120
+[a2] teardown 9000000601 end 2026-12-23T05:35:16.951Z failed=0 term=1 held=3
+[a2] teardown 9000000361 sent 2026-12-23T05:35:18.794Z
+[a2] batch 6 2026-12-23T05:35:18.797Z set=9000000601
+[a2] teardown 9000000481 start 2026-12-23T05:35:18.957Z ues_in_log=120
+[a2] teardown 9000000361 end 2026-12-23T05:35:29.057Z failed=0 term=1 held=4
+[a2] teardown 9000000481 sent 2026-12-23T05:35:30.959Z
+[a2] batch 7 2026-12-23T05:35:30.964Z set=9000000361
+[a2] teardown 9000000601 start 2026-12-23T05:35:31.109Z ues_in_log=120
+[a2] teardown 9000000481 end 2026-12-23T05:35:41.219Z failed=0 term=1 held=1
+[a2] teardown 9000000601 sent 2026-12-23T05:35:43.111Z
+[a2] batch 8 2026-12-23T05:35:43.113Z set=9000000481
+[a2] teardown 9000000361 start 2026-12-23T05:35:43.283Z ues_in_log=120
+[a2] teardown 9000000601 end 2026-12-23T05:35:53.403Z failed=0 term=1 held=4
+[a2] teardown 9000000361 sent 2026-12-23T05:35:55.287Z
+[a2] batch 9 2026-12-23T05:35:55.290Z set=9000000601
+[a2] teardown 9000000481 start 2026-12-23T05:35:55.443Z ues_in_log=120
+[a2] teardown 9000000361 end 2026-12-23T05:36:05.550Z failed=0 term=1 held=3
+[a2] teardown 9000000481 sent 2026-12-23T05:36:07.445Z
+[a2] teardown 9000000601 start 2026-12-23T05:36:07.536Z ues_in_log=120
+[a2] teardown 9000000481 end 2026-12-23T05:36:17.686Z failed=0 term=1 held=3
+[a2] teardown 9000000601 sent 2026-12-23T05:36:19.539Z
+[a2] teardown 9000000601 end 2026-12-23T05:36:29.784Z failed=0 term=1 held=3
+[a2] stopped 2026-12-23T05:36:29.788Z
+[a2] a2-atk-2 exited; failed switch-offs 0, batches ended by SIGTERM 9, UEs still held at a SIGTERM 26
+[a2] a2-atk-1 removed
+[a2] a2-atk-2 removed

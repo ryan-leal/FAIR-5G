@@ -1,0 +1,10 @@
+== [d2312_fim_b] 2026-12-23T02:59:45-03:00  vCPUs 4  kernel 6.8.0-149-generic  uptime up 9 hours, 32 minutes
+== guest spectre_v2: Mitigation: IBRS; IBPB: conditional; STIBP: disabled; RSB filling; PBRSB-eIBRS: Not affected; BHI: SW loop, KVM: SW loop
+== slice 1 AMBR in the DB (must be 500/500 for this battery):
+001011234567891 {"downlink":{"value":100,"unit":2},"uplink":{"value":50,"unit":2}}
+idle   ping median 1.00 ms  p95 2.50 ms  loss 0/150
+dl     96.3 Mbits/sec   | gNB   9875 pkt/s | VM busy  30.4% | PSI  16.7% | UDP rcvbuf drops gNB 275 UE 331
+       ping under own load: median 1.09 ms  p95 3.20 ms  loss 0/110
+ul     48.0 Mbits/sec   | gNB   5124 pkt/s | VM busy  19.7% | PSI   9.8% | UDP rcvbuf drops gNB 37 UE 0
+dl4    NO RESULT        | gNB    414 pkt/s | VM busy  11.2% | PSI   2.7% | UDP rcvbuf drops gNB 88 UE 165
+!! RADIO LINK FAILURE during dl4: the UE lost the cell; rest of the battery skipped. Run down/up before the next battery.

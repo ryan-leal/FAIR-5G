@@ -1,0 +1,11 @@
+storm  crash      crash_s  phase  failed_switchoffs  sigterm_batches  held_at_sigterm  first_sigterm_minus_crash_s  sigterms_before_crash
+01     1x_nr-gnb  42.5     storm  0                  22               2701             -0.0                         1
+02     1x_nr-gnb  87.3     storm  0                  18               1361             -43.8                        9
+03     1x_nr-gnb  89.4     storm  14                 18               1363             -45.0                        8
+04     1x_nr-gnb  40.0     storm  0                  24               3081             +1.7                         0
+05     1x_nr-gnb  45.3     storm  0                  23               2746             -0.1                         1
+06     1x_nr-gnb  21.2     storm  0                  24               3549             +15.2                        0
+07     1x_nr-gnb  41.0     storm  17                 24               2925             +1.0                         0
+08     1x_nr-gnb  33.0     storm  0                  22               3301             +6.1                         0
+09     1x_nr-gnb  49.5     storm  0                  21               2352             -7.7                         3
+10     1x_nr-gnb  74.1     storm  0                  20               1939             -31.7                        6

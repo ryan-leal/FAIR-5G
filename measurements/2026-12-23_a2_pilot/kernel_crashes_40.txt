@@ -1,0 +1,10 @@
+s01 1797999328.710006 fair5g-virtual-machine kernel: nr-gnb[2063126]: segfault at a ip 00005e1167162aec sp 00007606cab00d20 error 4 in nr-gnb[5e1167123000+1b6000] likely on CPU 1 (core 0, socket 2)
+s02 1797999599.220688 fair5g-virtual-machine kernel: nr-gnb[2148438]: segfault at 1a2a1209c23 ip 000064177c565aec sp 00007804a7ffed20 error 4 in nr-gnb[64177c526000+1b6000] likely on CPU 2 (core 0, socket 4)
+s03 1797999822.714055 fair5g-virtual-machine kernel: nr-gnb[2225656]: segfault at 1a2a123fe12 ip 000064bb7edb5aec sp 00007dddc37fdd20 error 4 in nr-gnb[64bb7ed76000+1b6000] likely on CPU 3 (core 0, socket 6)
+s04 1797999998.306159 fair5g-virtual-machine kernel: nr-gnb[2302808]: segfault at 1a2a126b364 ip 000059cdc1f17aec sp 00007422065bfd20 error 4 in nr-gnb[59cdc1ed8000+1b6000] likely on CPU 2 (core 0, socket 4)
+s05 1798000230.871344 fair5g-virtual-machine kernel: nr-gnb[2392630]: segfault at 21 ip 000055665e62eaec sp 0000769daeffcd20 error 4 in nr-gnb[55665e5ef000+1b6000] likely on CPU 2 (core 0, socket 4)
+s06 1798000435.204963 fair5g-virtual-machine kernel: nr-gnb[2480133]: segfault at 4600000081 ip 000058f8ca844aec sp 00007938fb50fd20 error 4 in nr-gnb[58f8ca805000+1b6000] likely on CPU 1 (core 0, socket 2)
+s07 1798000678.115108 fair5g-virtual-machine kernel: nr-gnb[2568482]: segfault at 1a2a1311446 ip 0000604f11e6daec sp 0000734c15c57d20 error 4 in nr-gnb[604f11e2e000+1b6000] likely on CPU 2 (core 0, socket 4)
+s08 1798000893.379274 fair5g-virtual-machine kernel: traps: nr-gnb[2657447] general protection fault ip:612d15fa1aec sp:78ef197ffd20 error:0 in nr-gnb[612d15f62000+1b6000]
+s09 1798001135.418983 fair5g-virtual-machine kernel: nr-gnb[2746423]: segfault at 1a2a1380f25 ip 000064825183faec sp 00007f7f21560d20 error 4 in nr-gnb[648251800000+1b6000] likely on CPU 0 (core 0, socket 0)
+s10 1798001380.638995 fair5g-virtual-machine kernel: nr-gnb[2828301]: segfault at 7e84a402c ip 000062d1b97a1aec sp 00007e84ccf14d20 error 4 in nr-gnb[62d1b9762000+1b6000] likely on CPU 1 (core 0, socket 2)

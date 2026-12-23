@@ -1,0 +1,2 @@
+s08 1798003108.810979 fair5g-virtual-machine kernel: nr-gnb[3374519]: segfault at 7c454c281dc1 ip 000060f158285aec sp 00007c42ab2c8d20 error 4 in nr-gnb[60f158246000+1b6000] likely on CPU 1 (core 0, socket 2)
+s09 1798003367.876022 fair5g-virtual-machine kernel: nr-gnb[3440791]: segfault at 3eb ip 00005bdf197cbaec sp 00007f3b522bfd20 error 4 in nr-gnb[5bdf1978c000+1b6000] likely on CPU 2 (core 0, socket 4)

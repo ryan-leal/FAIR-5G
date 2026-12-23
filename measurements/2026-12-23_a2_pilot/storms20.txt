@@ -1,0 +1,11 @@
+storm served/succ  env      crash                  crash_s  phase    failed_switchoffs sigterm_batches held_at_sigterm forced_generators
+01   19.39/19.32  ok       none                   -        -        0 48 34 0
+02   19.37/19.39  ok       none                   -        -        0 42 30 0
+03   19.37/19.25  ok       none                   -        -        0 48 34 0
+04   19.37/19.36  ok       none                   -        -        0 51 36 0
+05   19.41/19.39  ok       none                   -        -        0 37 26 0
+06   19.37/19.31  ok       none                   -        -        0 48 34 0
+07   19.37/19.32  ok       none                   -        -        0 47 32 0
+08   4.06/4.13    ok       1x_nr-gnb              36.9     storm    0 1444 1428 0
+09   15.03/15.05  ok       1x_nr-gnb              77.8     storm    0 649 635 0
+10   19.21/19.34  ok       none                   -        -        0 60 45 0

@@ -1,0 +1,42 @@
+== A2 preliminary: a2pilot_2312: 3 rounds, 3 valid
+   via=gnb2 generators=2 amf_sack_timeout_ms=200
+   r001: valid  (order i0,storm,cpu, boot 6cb487c2, idle ping 0.9165 ms)
+   r002: valid  (order storm,cpu,i0, boot 6cb487c2, idle ping 0.968 ms)
+   r003: valid  (order cpu,i0,storm, boot 6cb487c2, idle ping 0.985 ms)
+
+Times per cycle; a failed cycle counts as inf. reg = registration, reg+pdu = registration + PDU session, total = first log line -> TUN up.
+round  block   offer AMF/s ranUE0    ok reg med reg p95 r+p med tot med tot max slow negctl  ping  VM%  ctr% rlf tmr dreg  failed
+r001   i0          0   0.1      3  8/8     22.5    27.6   235.5     253     262    0   9.63  1.01   14    23   0   0    0  -
+r001   storm   20.00  19.4    243  8/8     36.5    98.5   256.5     278     353    0   9.62  1.10   56   192   0   0    0  -
+r001   cpu         0   0.1      3  8/8     37.5    45.8   254.0     279     294    0   9.63  1.50   56   188   0   0    0  -
+r002   i0          0   0.1      3  8/8     21.0    23.9   234.5     252     262    0   9.63  1.01   13    23   0   0    0  -
+r002   storm   20.00  19.3    243  8/8     48.0    88.1   273.5     300     384    0   9.62  1.08   56   196   0   0    0  -
+r002   cpu         0   0.1      3  8/8     41.5    48.6   260.5     283     292    0   9.62  1.29   57   185   0   0    0  -
+r003   i0          0   0.1      3  8/8     21.5    23.6   233.0     252     256    0   9.62  1.05   14    23   0   0    0  -
+r003   storm   20.00  19.4    241  8/8     35.5   113.3   253.0     272     374    0   9.63  1.13   56   192   0   0    0  -
+r003   cpu         0   0.1      3  8/8     41.5    53.5   260.0     280     298    0   9.63  1.65   56   188   0   0    0  -
+
+== ACROSS VALID ROUNDS (unit = round; n is small: indicative only)
+t_reg median     i0     21.7 (n=3)  storm     40.0 (n=3)  cpu     40.2 (n=3)  A12(storm>i0) 1.00  A12(cpu>i0) 1.00  A12(storm>cpu) 0.33  per-round i0 ['22.50', '21.00', '21.50'] storm ['36.50', '48.00', '35.50'] cpu ['37.50', '41.50', '41.50']
+t_reg p95        i0     25.1 (n=3)  storm    100.0 (n=3)  cpu     49.3 (n=3)  A12(storm>i0) 1.00  A12(cpu>i0) 1.00  A12(storm>cpu) 1.00  per-round i0 ['27.60', '23.95', '23.65'] storm ['98.55', '88.10', '113.35'] cpu ['45.85', '48.65', '53.55']
+reg+pdu median   i0    234.3 (n=3)  storm    261.0 (n=3)  cpu    258.2 (n=3)  A12(storm>i0) 1.00  A12(cpu>i0) 1.00  A12(storm>cpu) 0.44  per-round i0 ['235.50', '234.50', '233.00'] storm ['256.50', '273.50', '253.00'] cpu ['254.00', '260.50', '260.00']
+t_total median   i0    252.0 (n=3)  storm    283.3 (n=3)  cpu    280.8 (n=3)  A12(storm>i0) 1.00  A12(cpu>i0) 1.00  A12(storm>cpu) 0.33  per-round i0 ['253.00', '251.50', '251.50'] storm ['278.00', '300.00', '272.00'] cpu ['279.00', '283.00', '280.50']
+t_total p95      i0    258.5 (n=3)  storm    355.2 (n=3)  cpu    292.7 (n=3)  A12(storm>i0) 1.00  A12(cpu>i0) 1.00  A12(storm>cpu) 1.00  per-round i0 ['260.60', '259.20', '255.65'] storm ['341.10', '366.15', '358.25'] cpu ['290.85', '290.60', '296.60']
+t_pdu median     i0    212.8 (n=3)  storm    219.2 (n=3)  cpu    218.0 (n=3)  A12(storm>i0) 1.00  A12(cpu>i0) 1.00  A12(storm>cpu) 0.67  per-round i0 ['213.00', '213.00', '212.50'] storm ['215.50', '221.00', '221.00'] cpu ['217.00', '218.50', '218.50']
+fail rate        i0     0.00 (n=3)  storm     0.00 (n=3)  cpu     0.00 (n=3)  A12(storm>i0) 0.50  A12(cpu>i0) 0.50  A12(storm>cpu) 0.50  per-round i0 ['0.00', '0.00', '0.00'] storm ['0.00', '0.00', '0.00'] cpu ['0.00', '0.00', '0.00']
+negctl DL Mbps   i0     9.63 (n=3)  storm     9.62 (n=3)  cpu     9.62 (n=3)  A12(storm>i0) 0.44  A12(cpu>i0) 0.33  A12(storm>cpu) 0.44  per-round i0 ['9.63', '9.63', '9.62'] storm ['9.62', '9.62', '9.63'] cpu ['9.63', '9.62', '9.63']
+negctl ping ms   i0     1.02 (n=3)  storm     1.10 (n=3)  cpu     1.48 (n=3)  A12(storm>i0) 1.00  A12(cpu>i0) 1.00  A12(storm>cpu) 0.00  per-round i0 ['1.01', '1.01', '1.05'] storm ['1.10', '1.08', '1.13'] cpu ['1.50', '1.29', '1.65']
+AMF reg req/s    i0      0.1 (n=3)  storm     19.4 (n=3)  cpu      0.1 (n=3)  A12(storm>i0) 1.00  A12(cpu>i0) 0.00  A12(storm>cpu) 1.00  per-round i0 ['0.14', '0.14', '0.14'] storm ['19.42', '19.29', '19.42'] cpu ['0.14', '0.14', '0.14']
+VM CPU busy %    i0     13.4 (n=3)  storm     56.1 (n=3)  cpu     56.4 (n=3)  A12(storm>i0) 1.00  A12(cpu>i0) 1.00  A12(storm>cpu) 0.22  per-round i0 ['13.64', '13.09', '13.57'] storm ['55.95', '56.22', '56.28'] cpu ['56.05', '56.78', '56.48']
+VM CPU user %    i0      6.2 (n=3)  storm     26.2 (n=3)  cpu     50.4 (n=3)  A12(storm>i0) 1.00  A12(cpu>i0) 1.00  A12(storm>cpu) 0.00  per-round i0 ['6.33', '5.93', '6.22'] storm ['26.17', '26.19', '26.12'] cpu ['50.09', '50.86', '50.21']
+VM CPU sys %     i0      7.4 (n=3)  storm     30.0 (n=3)  cpu      6.0 (n=3)  A12(storm>i0) 1.00  A12(cpu>i0) 0.00  A12(storm>cpu) 1.00  per-round i0 ['7.47', '7.33', '7.50'] storm ['29.88', '30.03', '30.14'] cpu ['5.91', '5.90', '6.31']
+VM ctx switch/s  i0  12800.3 (n=3)  storm  92031.0 (n=3)  cpu  15160.5 (n=3)  A12(storm>i0) 1.00  A12(cpu>i0) 1.00  A12(storm>cpu) 1.00  per-round i0 ['12904.69', '12611.29', '12884.88'] storm ['91940.24', '92142.60', '92010.29'] cpu ['14911.26', '15287.78', '15282.59']
+VM interrupts/s  i0   7912.2 (n=3)  storm  45605.0 (n=3)  cpu   9144.0 (n=3)  A12(storm>i0) 1.00  A12(cpu>i0) 1.00  A12(storm>cpu) 1.00  per-round i0 ['7929.29', '7769.19', '8038.21'] storm ['45823.76', '45833.91', '45157.28'] cpu ['9116.46', '9096.43', '9219.07']
+containers CPU % i0     22.7 (n=3)  storm    193.4 (n=3)  cpu    187.0 (n=3)  A12(storm>i0) 1.00  A12(cpu>i0) 1.00  A12(storm>cpu) 1.00  per-round i0 ['22.80', '22.53', '22.63'] storm ['191.89', '195.73', '192.43'] cpu ['188.21', '184.61', '188.05']
+
+== POOLED CYCLES (not independent within a round; failed = inf)
+t_reg    : i0 n=24 median 21.0 p95 25.0 | storm n=24 median 40.5 p95 112.7 | cpu n=24 median 39.5 p95 49.0 | A12(storm>i0) 0.94  A12(cpu>i0) 1.00  A12(storm>cpu) 0.54
+t_reg_pdu: i0 n=24 median 234.5 p95 241.8 | storm n=24 median 261.5 p95 335.6 | cpu n=24 median 255.5 p95 269.4 | A12(storm>i0) 0.99  A12(cpu>i0) 1.00  A12(storm>cpu) 0.56
+t_total  : i0 n=24 median 251.5 p95 261.4 | storm n=24 median 287.5 p95 370.8 | cpu n=24 median 280.5 p95 294.0 | A12(storm>i0) 0.99  A12(cpu>i0) 1.00  A12(storm>cpu) 0.57
+t_pdu    : i0 n=24 median 213.0 p95 217.0 | storm n=24 median 219.5 p95 240.8 | cpu n=24 median 217.5 p95 221.8 | A12(storm>i0) 0.75  A12(cpu>i0) 0.82  A12(storm>cpu) 0.57
+cycles slower than 1000 ms end to end: i0 0, storm 0, cpu 0

@@ -116,9 +116,24 @@ The calibration steps show the same (3 cycles each, `victim_t_reg_ms` in
 
 - With the default SACK, a storm on **another gNB** delays the victim's
   registration from 40 reg/s on (+~25 to +110 ms, n = 6), with no extra stall
-  on the victim's association and the AMF at ~12 % CPU: the contention is in
-  the core (AMF/AUSF/UDM processing, a shared queue), not in transport. At
-  20 reg/s the effect is within the noise.
+  on the victim's association. At 20 reg/s the effect is within the noise.
+- **Correction of 2026-12-23 (task 5 of the user):** the first version of
+  this README attributed the 236 → 270 ms rise to contention in the core
+  (AMF/AUSF/UDM). That does not follow from these runs. At 40 reg/s the
+  generators and `gnb2` load the VM's 4 vCPUs heavily: at 60 reg/s the VM
+  was 4–30 % idle (see Limits). The victim's `nr-ue`, its gNB and the core
+  run on the same vCPUs, so the rise can come from that shared CPU just as
+  well as from the core's processing. No run here separates the two. The
+  CPU control of 2026-12-23 (same CPU load, no registration;
+  `measurements/2026-12-23_a2_pilot/`) is the test that does. Until then:
+  "the victim's registration + session rises by ~34 ms at 40 reg/s, cause
+  not separated (core or VM CPU)". This was also one round of 6 cycles,
+  with the kill9 generator.
+  Pilot of 2026-12-23 (20 reg/s, dereg generator, n = 3): a CPU control
+  with the same VM busy % and no registration at the AMF reproduces the
+  victim's median rise (234 → 258 ms, storm 261), but not its tail (t_reg
+  p95 49 vs 100 ms); the tail is not separated either (core, or the kind of
+  load the busy loop does not reproduce). See that README.
 - The 200 ms of the AMF's delayed SACK is **Open5GS's** per-socket
   `spp_sackdelay`, not the kernel's `net.sctp.sack_timeout`: the sysctl at
   10 ms in the AMF changed nothing (null result, declared); `spp_sackdelay:
@@ -142,6 +157,13 @@ disassembly at the crashing instruction.
   `nr::gnb::RlsUdpTask::send(int, rls::RlsMessage const&)`,
   `mov 0x8(%rbx),%esi` on a list node of the gNB's UE map (likely a
   use-after-free); one (22:51:20) is in libc.
+- **Correction of 2026-12-23:** the reading below ("at a batch turnover,
+  when a batch is killed") is weakened. With a generator that switches the
+  UEs off one by one (`measurements/2026-12-23_a2_pilot/`), gnb2 still
+  crashed in 10/10 storms at 40 reg/s and 2/10 at 20, at the same
+  instruction. 4 of the 10 crashes at 40 came before any process was
+  signalled. The kill made the crash more likely at the turnover; it is not
+  required.
 - **When (part 2, where the storm start is logged):** all 12 come at a batch
   turnover, when a 12 s batch of attacker UEs is killed (`kill -9`) and
   hundreds of UEs vanish at once: 6 at +14–15 s after the storm starts (the
