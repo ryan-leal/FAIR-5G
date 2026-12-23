@@ -4,19 +4,24 @@
     python3 scripts/a2/summarize_prelim.py runs/a2prelim [--out runs/a2prelim/summary]
 
 Reads every rNNN/ with a `status` file. Per round and block (i0, storm, and
-cpu, the CPU control, when the round has it): the
+cpu, the CPU control, and i0q / stormq, the same with the AMF CPU quota,
+when the round has them): the
 victim's cycles (status ok / other), median and p95 of t_reg_ms and t_pdu_ms,
 the negative control (ue2_1 TCP DL Mbps and ping median through the tunnel),
 the AMF's registration counters (initial registration requests / s over
 the block), the VM's CPU (busy, user and system %, interrupts and context switches per
 second; vmstat.txt, 1 s, over the victim's window) and the sum of the
-containers' CPU % (docker stats). With a cpu block it prints a [WARN] when the
+containers' CPU % (docker stats), and, when the round has cgroup snapshots
+(cg_<block>_before/after.json, since 2026-12-23), the AMF's exact CPU % of
+one CPU over the victim's window and the % of CFS periods it was throttled
+in. With a cpu block it prints a [WARN] when the
 VM's busy % of the cpu block differs from the storm's by more than 10 points
 in a valid round (the control does not match the storm's load). Across the VALID rounds: per block, the mean of the per-round
 medians, and Vargha-Delaney A12 = P(storm > i0) + 0.5 P(tie), both on the
 per-round medians (the unit of replication, n = rounds) and on the pooled
 cycles (more values, but cycles of one round are not independent: indicative
-only), for storm vs i0 and, with a cpu block, cpu vs i0 and storm vs cpu.
+only), for storm vs i0 and, with a cpu block, cpu vs i0 and storm vs cpu;
+with quota blocks, i0q vs i0, stormq vs storm and stormq vs i0q.
 A12 = 0.5 means no effect; 1.0 means every value of the first is larger.
 
 Writes rounds.csv (one row per round and block) and summary.txt. Standard
@@ -33,9 +38,11 @@ import sys
 from pathlib import Path
 
 ROUND_RE = re.compile(r"^r\d{3,}$")
-BLOCKS = ("i0", "storm", "cpu")
+BLOCKS = ("i0", "storm", "cpu", "i0q", "stormq")
+STORM_BLOCKS = ("storm", "stormq")
 # (x, y) pairs reported as A12(x > y), when both blocks have values
-PAIRS = (("storm", "i0"), ("cpu", "i0"), ("storm", "cpu"))
+PAIRS = (("storm", "i0"), ("cpu", "i0"), ("storm", "cpu"),
+         ("i0q", "i0"), ("stormq", "storm"), ("stormq", "i0q"))
 CPU_MATCH_POINTS = 10.0   # |VM busy % cpu - storm| above this in a round: [WARN]
 REG_REQ = "fivegs_amffunction_rm_reginitreq"
 REG_SUCC = "fivegs_amffunction_rm_reginitsucc"
@@ -225,6 +232,20 @@ def containers_cpu(rdir: Path, block: str):
     return sum(statistics.mean(v) for v in per.values()) if per else None
 
 
+def amf_cgroup(rdir: Path, block: str) -> tuple:
+    """(AMF CPU % of one CPU, % of CFS periods throttled) over the victim's
+    window, from the cgroup snapshots; (None, None) without them."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import cgroup_cpu
+    try:
+        d = cgroup_cpu.diff(json.loads((rdir / f"cg_{block}_before.json").read_text()),
+                            json.loads((rdir / f"cg_{block}_after.json").read_text()))
+    except (OSError, ValueError, KeyError):
+        return None, None
+    a = d["containers"].get("amf")
+    return (a["cpu_pct"], a["throttled_pct"]) if a else (None, None)
+
+
 def round_rows(rdir: Path) -> list:
     status = (rdir / "status").read_text().strip() if (rdir / "status").exists() else "running"
     md = meta(rdir)
@@ -240,9 +261,11 @@ def round_rows(rdir: Path) -> list:
         req, succ = amf_rate(rdir, block)
         pmed, ploss = ping_median(rdir / f"ping_{block}.txt")
         ips = {c.get("tun_ip") for c in ok if c.get("tun_ip")}
+        amf_cpu, amf_thr = amf_cgroup(rdir, block)
         rows.append({
             "round": rdir.name, "status": status, "order": md.get("order"), "block": block,
-            "offered_reg_s": md.get("offered_reg_s") if block == "storm" else "0",
+            "offered_reg_s": md.get("offered_reg_s") if block in STORM_BLOCKS else "0",
+            "amf_quota_pct": md.get("amf_quota_pct") if block.endswith("q") else "none",
             "cycles": len(cycles), "cycles_ok": len(ok),
             "fail_rate": (len(cycles) - len(ok)) / len(cycles) if cycles else None,
             "cycles_failed": ";".join(f"{c.get('cycle')}:{c.get('status')}" for c in cycles
@@ -262,6 +285,7 @@ def round_rows(rdir: Path) -> list:
             "negctl_ping_median_ms": pmed, "negctl_ping_loss_pct": ploss,
             **vm_stats(rdir, block),
             "containers_cpu_pct": containers_cpu(rdir, block),
+            "amf_cpu_pct": amf_cpu, "amf_throttled_pct": amf_thr,
             "victim_distinct_ips": len(ips),
             "victim_rlf_cycles": sum(1 for c in cycles if str(c.get("rlf")) == "True"),
             # "" = nr-cli gave no exit code: a failure too (only "0" is a deregistration)
@@ -292,7 +316,7 @@ class MixedRoundsError(Exception):
 # one generator, default SACK): None there, so they never pool with new ones.
 MIX_KEYS = ("offered_reg_s", "count", "batch_s", "cycles", "interval_s", "settle_s",
             "a2_commit", "repo_commit", "boot_id", "via", "generators", "gen_cpus", "amf_sack_ms",
-            "amf_sack_timeout_ms", "teardown", "cpu_pcts")
+            "amf_sack_timeout_ms", "teardown", "cpu_pcts", "amf_quota_pct", "amf_quota_period_ms")
 
 
 def summarize(camp: Path, allow_mixed: bool = False) -> tuple:
@@ -326,7 +350,7 @@ def summarize(camp: Path, allow_mixed: bool = False) -> tuple:
              "reg+pdu = registration + PDU session, total = first log line -> TUN up.")
     L.append(f"{'round':6} {'block':6} {'offer':>6} {'AMF/s':>5} {'ranUE0':>6} {'ok':>5} "
              f"{'reg med':>7} {'reg p95':>7} {'r+p med':>7} {'tot med':>7} {'tot max':>7} {'slow':>4} "
-             f"{'negctl':>6} {'ping':>5} {'VM%':>4} {'ctr%':>5} {'rlf':>3} {'tmr':>3} {'dreg':>4}  failed")
+             f"{'negctl':>6} {'ping':>5} {'VM%':>4} {'ctr%':>5} {'AMF%':>5} {'thr%':>4} {'rlf':>3} {'tmr':>3} {'dreg':>4}  failed")
     for r in rows:
         L.append(f"{r['round']:6} {r['block']:6} {r['offered_reg_s'] or '-':>6} "
                  f"{_f(r['amf_reginit_req_s']):>5} {_f(r['amf_ran_ue_at_start'], 0):>6} "
@@ -336,6 +360,7 @@ def summarize(camp: Path, allow_mixed: bool = False) -> tuple:
                  f"{_f(r['t_total_max_ms'], 0):>7} {r['slow_cycles']:>4} "
                  f"{_f(r['negctl_dl_mbps'], 2):>6} {_f(r['negctl_ping_median_ms'], 2):>5} "
                  f"{_f(r['vm_busy_pct'], 0):>4} {_f(r['containers_cpu_pct'], 0):>5} "
+                 f"{_f(r['amf_cpu_pct']):>5} {_f(r['amf_throttled_pct'], 0):>4} "
                  f"{r['victim_rlf_cycles']:>3} {r['victim_nas_timer_cycles']:>3} "
                  f"{r['victim_dereg_failed']:>4}  {r['cycles_failed'] or '-'}")
     for rnd in sorted({r["round"] for r in valid}):
@@ -361,7 +386,8 @@ def summarize(camp: Path, allow_mixed: bool = False) -> tuple:
                           ("vm_busy_pct", "VM CPU busy %"),
                           ("vm_us_pct", "VM CPU user %"), ("vm_sy_pct", "VM CPU sys %"),
                           ("vm_cs_s", "VM ctx switch/s"), ("vm_in_s", "VM interrupts/s"),
-                          ("containers_cpu_pct", "containers CPU %")):
+                          ("containers_cpu_pct", "containers CPU %"),
+                          ("amf_cpu_pct", "AMF CPU %"), ("amf_throttled_pct", "AMF throttled %")):
         xs = {b: [r[metric] for r in per[b] if r[metric] is not None] for b in BLOCKS}
         means = {b: (statistics.mean(v) if v else None) for b, v in xs.items()}
         nd = 2 if "Mbps" in label or "ping" in label or "rate" in label else 1

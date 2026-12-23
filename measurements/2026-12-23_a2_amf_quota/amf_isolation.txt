@@ -1,0 +1,63 @@
+# 2026-12-23T06:36:49-03:00 isolation of the AMF container
+== amf: pid=2099254 netmode=open5gs pidmode= ipc=private cgroupparent= nanocpus=0 quota=0 period=0 cpuset=
+   PID                 COMMAND             NLWP
+   2099254             entrypoint.sh       1
+   2100192             open5gs-amfd        2
+== ausf: pid=2099255 netmode=open5gs pidmode= ipc=private cgroupparent= nanocpus=0 quota=0 period=0 cpuset=
+   PID                 COMMAND             NLWP
+   2099255             open5gs-ausfd       2
+== udm: pid=2099252 netmode=open5gs pidmode= ipc=private cgroupparent= nanocpus=0 quota=0 period=0 cpuset=
+   PID                 COMMAND             NLWP
+   2099252             open5gs-udmd        2
+== udr: pid=2099726 netmode=open5gs pidmode= ipc=private cgroupparent= nanocpus=0 quota=0 period=0 cpuset=
+   PID                 COMMAND             NLWP
+   2099726             open5gs-udrd        2
+== pcf: pid=2099720 netmode=open5gs pidmode= ipc=private cgroupparent= nanocpus=0 quota=0 period=0 cpuset=
+   PID                 COMMAND             NLWP
+   2099720             open5gs-pcfd        2
+== nssf: pid=2099256 netmode=open5gs pidmode= ipc=private cgroupparent= nanocpus=0 quota=0 period=0 cpuset=
+   PID                 COMMAND             NLWP
+   2099256             open5gs-nssfd       2
+== nrf: pid=2098830 netmode=open5gs pidmode= ipc=private cgroupparent= nanocpus=0 quota=0 period=0 cpuset=
+   PID                 COMMAND             NLWP
+   2098830             open5gs-nrfd        2
+== bsf: pid=2099253 netmode=open5gs pidmode= ipc=private cgroupparent= nanocpus=0 quota=0 period=0 cpuset=
+   PID                 COMMAND             NLWP
+   2099253             open5gs-bsfd        2
+== smf1: pid=2099391 netmode=open5gs pidmode= ipc=private cgroupparent= nanocpus=0 quota=0 period=0 cpuset=
+   PID                 COMMAND             NLWP
+   2099391             open5gs-smfd        2
+== smf2: pid=2099732 netmode=open5gs pidmode= ipc=private cgroupparent= nanocpus=0 quota=0 period=0 cpuset=
+   PID                 COMMAND             NLWP
+   2099732             open5gs-smfd        2
+== upf1: pid=2098859 netmode=open5gs pidmode= ipc=private cgroupparent= nanocpus=0 quota=0 period=0 cpuset=
+   PID                 COMMAND             NLWP
+   2098859             entrypoint.sh       1
+   2099451             open5gs-upfd        2
+== upf2: pid=2098842 netmode=open5gs pidmode= ipc=private cgroupparent= nanocpus=0 quota=0 period=0 cpuset=
+   PID                 COMMAND             NLWP
+   2098842             entrypoint.sh       1
+   2100006             open5gs-upfd        2
+amf cgroup: 0::/system.slice/docker-d09668c99ecd72ab04d9f665aed2888c78a285ad22f3d9e4e019068199a10a9a.scope
+cgroup.procs of the amf scope:
+2099254
+2100192
+cpu.max: max 100000
+# smoke 2026-12-23T06:36:57-03:00
+[a2] amf cpu.max max 100000
+[a2] amf CPU quota: 5 % of one CPU per 100 ms; cpu.max 5000 100000
+rc=0
+ausf cpu.max max 100000
+udm cpu.max max 100000
+udr cpu.max max 100000
+interval 10.3 s
+container                cpu%   usr%   sys%     thr/per  thr%   thr ms  cpu.max
+webui                    3.23   2.83   0.41     0/0       0.0      0.0  max 100000
+onos-controller          2.37   2.15   0.22     0/0       0.0      0.0  max 100000
+db                       0.66   0.43   0.22     0/0       0.0      0.0  max 100000
+grafana                  0.23   0.19   0.04     0/0       0.0      0.0  max 100000
+prometheus               0.14   0.06   0.07     0/0       0.0      0.0  max 100000
+gnb                      0.08   0.04   0.04     0/0       0.0      0.0  max 100000
+[a2] amf CPU quota: no cap; cpu.max max 100000
+rc=0
+running=true restarts=0 started=2026-12-23T09:36:03.126601734Z

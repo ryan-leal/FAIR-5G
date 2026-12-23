@@ -55,6 +55,15 @@ burn-stop     removes every a2-cpu* container.
 logs          the batch log of every generator.
 amf-counters  the AMF's Prometheus registration counters (read through the
               prometheus container), to measure the rate actually served.
+amf-quota     the AMF CPU quota feasibility test (2026-12-23): `amf-quota --pct 5`
+              caps ONLY the amf container (open5gs-amfd; AUSF, UDM, UDR, PCF,
+              NSSF, NRF, SMF and the UPFs are separate containers and keep no
+              cap) at 5 % of one CPU per --period-ms (default 100 ms, Docker's
+              and Kubernetes' CFS period: the AMF may run 5 ms and then wait up
+              to 95 ms). `amf-quota --clear` removes the cap (cpu.max "max"),
+              `amf-quota --show` prints cpu.max. Every change is read back
+              from the cgroup; exit 1 if it did not take. `down` recreates
+              the container, so a cap never outlives the environment.
 """
 
 import argparse
@@ -76,6 +85,11 @@ BURN_PERIOD_US = 10000
 MAX_BURNERS = 8
 MIN_BURN_PCT = 10.0                   # 1 ms (CFS's minimum quota) per 10 ms period
 MAX_GENERATORS = 4
+AMF_CONTAINER = "amf"
+AMF_PERIOD_MS = 100                   # Docker's default CFS period (also Kubernetes')
+MIN_QUOTA_US = 1000                   # CFS's minimum quota
+MAX_AMF_PCT = 400.0                   # the VM has 4 vCPUs
+CGROUP_FS = Path("/sys/fs/cgroup")
 # Where the generators sit and which gNB they register through. Fixed
 # addresses: below the UEs (.200+) on the access network, and above Docker's
 # IPAM picks on both networks.
@@ -472,6 +486,58 @@ def cmd_amf_counters(_args) -> int:
     return 0
 
 
+def amf_quota_cmd(pct, period_ms: int = AMF_PERIOD_MS) -> tuple:
+    """(docker update argv, expected cpu.max) for a cap of pct % of one CPU,
+    or for no cap when pct is None."""
+    period = int(period_ms) * 1000
+    if not 1000 <= period <= 1000000:
+        raise ValueError(f"--period-ms {period_ms}: 1..1000 ms")
+    if pct is None:
+        return (["docker", "update", "--cpu-quota", "-1", AMF_CONTAINER], None)
+    quota = int(round(period * pct / 100.0))
+    if not (pct > 0 and pct <= MAX_AMF_PCT and quota >= MIN_QUOTA_US):
+        raise ValueError(f"--pct {pct:g} with a {period_ms} ms period: quota {quota} us, "
+                         f"needs >= {MIN_QUOTA_US} us and pct <= {MAX_AMF_PCT:g}")
+    return (["docker", "update", "--cpu-period", str(period), "--cpu-quota", str(quota),
+             AMF_CONTAINER], f"{quota} {period}")
+
+
+def amf_cpu_max() -> str:
+    """cpu.max of the amf container's cgroup ('max 100000' = no cap), found
+    through /proc/<pid>/cgroup like scripts/a2/cgroup_cpu.py."""
+    r = sh(["docker", "inspect", "-f", "{{.State.Pid}}", AMF_CONTAINER])
+    pid = r.stdout.strip()
+    if r.returncode or not pid.isdigit() or pid == "0":
+        raise SystemExit(f"no running {AMF_CONTAINER} container: {r.stderr.strip()}")
+    try:
+        for line in Path(f"/proc/{pid}/cgroup").read_text().splitlines():
+            if line.startswith("0::"):
+                return (CGROUP_FS / line[3:].lstrip("/") / "cpu.max").read_text().strip()
+    except OSError as e:
+        raise SystemExit(f"cannot read the {AMF_CONTAINER} cgroup: {e}")
+    raise SystemExit(f"no cgroup v2 entry for the {AMF_CONTAINER} container")
+
+
+def cmd_amf_quota(args) -> int:
+    if args.show:
+        print(f"[a2] {AMF_CONTAINER} cpu.max {amf_cpu_max()}")
+        return 0
+    try:
+        cmd, want = amf_quota_cmd(None if args.clear else args.pct, args.period_ms)
+    except ValueError as e:
+        raise SystemExit(str(e))
+    r = sh(cmd)
+    if r.returncode:
+        print(f"[a2] docker update failed: {r.stderr.strip()}")
+        return 1
+    got = amf_cpu_max()
+    ok = got.split()[0] == "max" if want is None else got == want
+    what = "no cap" if want is None else f"{args.pct:g} % of one CPU per {args.period_ms} ms"
+    print(f"[a2] {AMF_CONTAINER} CPU quota: {what}; cpu.max {got}"
+          + ("" if ok else f" (expected {want or 'max'}): NOT applied"))
+    return 0 if ok else 1
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -502,6 +568,13 @@ def main() -> int:
                     help="remove the generators at once, without switching their UEs off")
     for name in ("unseed", "amf-counters", "check", "logs"):
         sub.add_parser(name)
+    sp = sub.add_parser("amf-quota")
+    g = sp.add_mutually_exclusive_group(required=True)
+    g.add_argument("--pct", type=float, help="cap the amf container at this %% of one CPU")
+    g.add_argument("--clear", action="store_true", help="remove the cap")
+    g.add_argument("--show", action="store_true", help="print the amf cgroup's cpu.max")
+    sp.add_argument("--period-ms", type=int, default=AMF_PERIOD_MS,
+                    help=f"CFS period (default {AMF_PERIOD_MS} ms)")
     args = p.parse_args()
     limit = MAX_COUNT[getattr(args, "teardown", "dereg")]
     if getattr(args, "count", 1) < 1 or getattr(args, "count", 1) > limit:
@@ -512,7 +585,7 @@ def main() -> int:
         p.error(f"--generators must be in 1..{MAX_GENERATORS}")
     return {"seed": cmd_seed, "unseed": cmd_unseed, "start": cmd_start, "stop": cmd_stop,
             "check": cmd_check, "logs": cmd_logs, "burn": cmd_burn, "burn-stop": cmd_burn_stop,
-            "amf-counters": cmd_amf_counters}[args.cmd](args)
+            "amf-counters": cmd_amf_counters, "amf-quota": cmd_amf_quota}[args.cmd](args)
 
 
 if __name__ == "__main__":
