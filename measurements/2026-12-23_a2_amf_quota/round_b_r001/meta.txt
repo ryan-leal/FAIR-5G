@@ -1,0 +1,25 @@
+date=2026-12-23T07:26:33-03:00
+order=i0,stormq,i0q,storm count=240 batch_s=12 offered_reg_s=20.00
+cycles=8 interval_s=8 settle_s=60
+boot_id=6cb487c2-9f48-41aa-8834-94e1ddd987d3 uptime_s=50337.13 kernel=6.8.0-149-generic
+clocksource=tsc
+a2_commit=2459243 a2_dirty=0 a2_diff_sha1=da39a3ee5e6b
+via=gnb2 generators=2 gen_cpus=1.0 amf_sack_ms=default
+repo=/home/fair5g/dev/fair5g-gnb2 repo_commit=2459243 repo_dirty=1 repo_diff_sha1=da39a3ee5e6b
+attacker_cpus=1.0 attacker_tempo_ms=100 teardown=dereg
+cpu_pcts=none
+amf_quota_pct=6 amf_quota_period_ms=100 amf_quota_cpu_max=6000/100000
+amf_sack_timeout_ms=200
+amf_spp_sackdelay_ms=default
+gnbs=gnb,gnb2
+amf_cpu_max_at_up=max/100000
+ue2_1_tun=10.46.0.2
+idle_ping_median_ms=0.9855
+amf_cpu_max_i0=max/100000
+extra_registrations_i0=0
+amf_cpu_max_stormq=6000/100000
+extra_registrations_stormq=1147
+amf_cpu_max_i0q=6000/100000
+extra_registrations_i0q=0
+amf_cpu_max_storm=max/100000
+extra_registrations_storm=1131

@@ -1,0 +1,3 @@
+/amf running=true exit=0 oom=false finished=0001-01-01T00:00:00Z
+/gnb running=true exit=0 oom=false finished=0001-01-01T00:00:00Z
+/gnb2 running=true exit=0 oom=false finished=0001-01-01T00:00:00Z

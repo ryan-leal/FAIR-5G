@@ -1,0 +1,11 @@
+== [dcota_prec] 2026-12-23T07:24:00-03:00  vCPUs 4  kernel 6.8.0-149-generic  uptime up 13 hours, 56 minutes
+== guest spectre_v2: Mitigation: IBRS; IBPB: conditional; STIBP: disabled; RSB filling; PBRSB-eIBRS: Not affected; BHI: SW loop, KVM: SW loop
+== slice 1 AMBR in the DB (must be 500/500 for this battery):
+001011234567891 {"downlink":{"value":100,"unit":2},"uplink":{"value":50,"unit":2}}
+idle   ping median 0.925 ms  p95 1.93 ms  loss 0/150
+dl     96.0 Mbits/sec   | gNB   9912 pkt/s | VM busy  27.4% | PSI  14.7% | UDP rcvbuf drops gNB 329 UE 264
+       ping under own load: median 1.02 ms  p95 2.56 ms  loss 0/110
+ul     48.0 Mbits/sec   | gNB   5110 pkt/s | VM busy  17.7% | PSI   8.3% | UDP rcvbuf drops gNB 20 UE 0
+dl4    96.1 Mbits/sec   | gNB   9880 pkt/s | VM busy  26.0% | PSI  13.1% | UDP rcvbuf drops gNB 668 UE 788
+dl_350 86.7 Mbits/sec   | gNB  33759 pkt/s | VM busy  64.1% | PSI  41.8% | UDP rcvbuf drops gNB 22 UE 57
+radio link failures in the UE log: 0
